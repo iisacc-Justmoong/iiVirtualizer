@@ -11,6 +11,8 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from guest_build import check_container_memory, check_windows_resources, validate_windows_reuse
+import guest_build
+from unittest.mock import patch
 
 safe = {'state': 'stopped', 'architecture': 'x86_64', 'boot_mode': 'disk',
         'guest_channel': 'serial', 'network': False, 'boot_iso': 'installer.iso',
@@ -54,6 +56,42 @@ for info, limit in [('MemTotal: 4194304 kB\n', 'max'),
         pass
     else:
         raise AssertionError('Insufficient or unknown container memory was accepted')
+
+# Check Linux payload forwarding without starting a VM or invoking a backend.
+resources = Path(__file__).resolve().parents[1] / 'resources'
+with tempfile.TemporaryDirectory(dir=resources) as directory:
+    root = Path(directory)
+    job = root / 'job.json'
+    job.write_text(json.dumps({'job': 'linux-fixture', 'steps': [], 'artifacts': []}))
+    image = root / 'image.json'
+    image.write_text(json.dumps({'architecture': 'aarch64', 'kernel': '/kernel',
+        'initramfs': '/initramfs', 'base_disk': '/disk', 'kernel_command_line': 'console=ttyAMA0'}))
+    payload = root / 'packages.iso'
+    payload.write_bytes(b'fixture')
+    calls = []
+    class CapturedCreate(Exception):
+        pass
+    def capture_create(argv, **_kwargs):
+        calls.append(argv)
+        raise CapturedCreate()
+    original_iterdir = Path.iterdir
+    def isolated_listing(path):
+        return iter([Path('/sys/class/net/lo')]) if str(path)=='/sys/class/net' else original_iterdir(path)
+    args = ['guest_build.py', '--guest', 'linux', '--runtime', '/runtime', '--qemu', '/qemu',
+            '--id', 'linux-payload', '--job', str(job), '--image', str(image),
+            '--root', str(root/'vms'), '--output', str(root/'result'), '--payload-iso', str(payload)]
+    with patch.object(sys, 'argv', args), patch.object(guest_build, 'require_test_container'), \
+            patch.object(guest_build, 'install_interrupt_handlers'), patch.object(Path, 'iterdir', isolated_listing), \
+            patch.object(guest_build.subprocess, 'run', side_effect=capture_create):
+        try:
+            guest_build.main()
+        except CapturedCreate:
+            pass
+        else:
+            raise AssertionError('The Linux create command was not captured')
+    assert len(calls)==1 and calls[0][1]=='create'
+    assert calls[0][calls[0].index('--payload-iso')+1]==str(payload.resolve())
+    assert calls[0][calls[0].index('--media-copy-rate')+1]=='4'
 if os.name == 'posix':
     # A signal during the potentially long media copy must terminate the owned
     # child command, even though no guest has started yet.

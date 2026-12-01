@@ -141,6 +141,10 @@ if(BUILD_TESTING)
     target_compile_features(iiVirtualizer_host_process_id PRIVATE cxx_std_23)
     add_test(NAME iiVirtualizer.HostProcessId COMMAND iiVirtualizer_host_process_id)
     iiv_resource_test(iiVirtualizer.Cli "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.py" "$<TARGET_FILE:iivirtualizer>" "@WORK@")
+    if(UNIX)
+        iiv_resource_test(iiVirtualizer.QemuDaemon "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/qemu_daemon.py" "$<TARGET_FILE:iivirtualizer>" "@WORK@")
+    endif()
     add_test(NAME iiVirtualizer.Packaging COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/packaging.py")
     add_test(NAME iiVirtualizer.TpmContainer COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tpm_container.py")
@@ -172,6 +176,10 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_guest.py" "$<TARGET_FILE:iivirtualizer>" "@WORK@")
     iiv_resource_test(iiVirtualizer.BuildPayload "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_payload.py" "@WORK@/bp")
+    iiv_resource_test(iiVirtualizer.LinuxOfflineBootstrap "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_offline.py" "@WORK@")
+    iiv_resource_test(iiVirtualizer.LinuxBuildJob "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_build_job.py" "@WORK@")
     iiv_resource_test(iiVirtualizer.WindowsBuildJob "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_build_job.py" "@WORK@")
     add_test(NAME iiVirtualizer.GuestBuildRunner COMMAND "${Python3_EXECUTABLE}" -B

@@ -32,6 +32,36 @@ run('plan','explicit',ok=False)
 native_arch='aarch64' if platform.machine().lower() in ['arm64','aarch64'] else 'x86_64'
 run('create','native-accelerated','--arch',native_arch,'--accel',native_accel,'--kernel',fixture,'--initramfs',fixture)
 run('plan','native-accelerated','--tcg-cache-mib','64',ok=False)
+# A directly booted Linux guest can receive an owned, read-only package or job
+# medium without changing its kernel boot path or allowing live replacement.
+for arch in ('aarch64','x86_64'):
+    identifier='linux-'+arch.replace('_','-')
+    linux=run('create',identifier,'--arch',arch,'--accel','tcg','--kernel',fixture,
+              '--initramfs',fixture,'--payload-iso',fixture,'--disk','16')
+    plan_linux=run('plan',identifier)
+    assert linux['boot_mode']=='kernel' and linux['state']=='stopped'
+    assert '-kernel' in plan_linux and '-initrd' in plan_linux
+    assert Path(linux['payload_iso']).read_bytes()==b'fixture'
+    # Cloud kernels can omit USB and IDE drivers; the existing root disk
+    # already requires virtio-blk, so the data ISO uses that same guest driver.
+    assert 'virtio-blk-pci,drive=payload' in plan_linux
+    nodes=[json.loads(plan_linux[i+1]) for i,value in enumerate(plan_linux) if value=='-blockdev']
+    assert next(node for node in nodes if node['node-name']=='payload')['read-only']
+    replacement=root/(identifier+'-next.iso');replacement.write_bytes(b'next Linux job')
+    updated=run('set-payload',identifier,'--payload-iso',replacement)
+    assert updated['uuid']==linux['uuid'] and updated['state']=='stopped'
+    assert Path(updated['payload_iso']).read_bytes()==b'next Linux job'
+    assert fixture.read_bytes()==b'fixture'
+# Creation may clone owned media on supported filesystems; the fallback must
+# still preserve independent bytes and the original caller-owned inputs.
+cloned_media=run('create','cloned-media','--arch','x86_64','--boot','disk',
+                 '--boot-iso',fixture,'--payload-iso',fixture,'--clone-media',
+                 '--media-copy-rate','4','--disk','16')
+with Path(cloned_media['boot_iso']).open('r+b') as medium:
+    assert medium.read()==b'fixture'
+    medium.seek(0);medium.write(b'changed')
+assert fixture.read_bytes()==b'fixture' and Path(cloned_media['payload_iso']).read_bytes()==b'fixture'
+run('create','clone-media-empty','--kernel',fixture,'--initramfs',fixture,'--clone-media',ok=False)
 vm=run('create','windows','--arch','x86_64','--boot','disk','--boot-iso',fixture,
        '--payload-iso',fixture,'--disk-bus','sata','--guest-channel','serial',
        '--graphics','vga','--allow-reboot','--disk','32768','--media-copy-rate','4')

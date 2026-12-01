@@ -5,6 +5,8 @@ namespace ii::virtualizer {
 Result<void> validate(const InstanceSpec& s) {
     if(s.clone_base_disk && s.base_disk.empty())
         return core::fail(core::ErrorCode::invalid_argument,"Cloning requires a base disk");
+    if(s.clone_media && s.boot_iso.empty() && s.payload_iso.empty() && s.firmware.empty() && s.firmware_vars.empty())
+        return core::fail(core::ErrorCode::invalid_argument,"Media cloning requires an input medium");
     if (s.id.empty() || s.id.size()>32 || s.id.front()=='-' || s.id.back()=='-')
         return core::fail(core::ErrorCode::invalid_argument,"Instance id must contain 1..32 lowercase letters, digits or hyphens");
     for (char c : s.id) if (!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'))
@@ -31,7 +33,9 @@ Result<void> validate(const InstanceSpec& s) {
         return core::fail(core::ErrorCode::invalid_argument,"ARM disk boot requires compatible firmware");
     if(!s.firmware_vars.empty() && s.firmware.empty())
         return core::fail(core::ErrorCode::invalid_argument,"Firmware variables require firmware code");
-    if(s.boot_mode==BootMode::kernel && (s.allow_reboot || !s.boot_iso.empty() || !s.payload_iso.empty() || !s.firmware.empty() || !s.firmware_vars.empty()))
+    // A payload is read-only data and can accompany either boot mode; boot
+    // installers, firmware and installation reboots remain disk-boot options.
+    if(s.boot_mode==BootMode::kernel && (s.allow_reboot || !s.boot_iso.empty() || !s.firmware.empty() || !s.firmware_vars.empty()))
         return core::fail(core::ErrorCode::invalid_argument,"Installer media and firmware require disk boot");
     if (s.kernel_command_line.size()>4096)
         return core::fail(core::ErrorCode::invalid_argument,"Kernel command line exceeds 4096 bytes");

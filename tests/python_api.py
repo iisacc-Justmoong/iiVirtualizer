@@ -14,7 +14,8 @@ installer.write_bytes(b'installer fixture')
 payload.write_bytes(b'first job')
 replacement.write_bytes(b'next job')
 api = Virtualizer(sys.argv[1], root / 'vms', tcg_cache_mib=64)
-vm = api.create_windows('python-windows', installer, payload, disk_mib=16, media_copy_rate=4, direct_io=True, accelerator='tcg')
+vm = api.create_windows('python-windows', installer, payload, disk_mib=16, media_copy_rate=4,
+                        direct_io=True, accelerator='tcg', clone_media=True)
 assert vm['state'] == 'stopped' and vm['boot_mode'] == 'disk'
 assert vm['guest_channel'] == 'serial' and vm['boot_disk_first'] and vm['direct_io']
 plan = api.plan('python-windows')
@@ -24,6 +25,29 @@ assert updated['uuid'] == vm['uuid']
 assert Path(updated['payload_iso']).read_bytes() == b'next job'
 assert api.describe('python-windows')['uuid'] == vm['uuid']
 assert api.remove('python-windows')['removed'] == 'python-windows'
+kernel, initramfs = root/'linux-kernel', root/'linux-initramfs'
+kernel.write_bytes(b'kernel fixture')
+initramfs.write_bytes(b'initramfs fixture')
+base_disk = root/'linux-base.raw'
+base_disk.write_bytes(b'base fixture')
+linux = api.create_linux('python-linux', kernel, initramfs, base_disk=base_disk,
+                         payload_iso=payload, kernel_args='console=ttyAMA0',
+                         disk_mib=16, accelerator='tcg', direct_io=True,
+                         clone_base=True, clone_media=True)
+assert linux['state']=='stopped' and linux['boot_mode']=='kernel' and linux['direct_io']
+assert not linux['network'] and Path(linux['payload_iso']).read_bytes()==b'first job'
+linux_plan=api.plan('python-linux')
+assert 'virtio-blk-pci,drive=payload' in linux_plan
+assert linux_plan[linux_plan.index('-append')+1]=='console=ttyAMA0'
+with (Path(linux['directory'])/'data.raw').open('r+b') as volume:
+    assert volume.read(12)==b'base fixture'
+    volume.seek(0)
+    volume.write(b'changed')
+assert base_disk.read_bytes()==b'base fixture'
+assert api.replace_payload('python-linux',replacement)['uuid']==linux['uuid']
+assert Path(linux['payload_iso']).read_bytes()==b'next job'
+assert api.remove('python-linux')['removed']=='python-linux'
+assert kernel.read_bytes()==b'kernel fixture' and initramfs.read_bytes()==b'initramfs fixture'
 try:
     api.describe('python-windows')
 except VirtualizerError as error:

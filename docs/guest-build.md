@@ -8,6 +8,81 @@
 
 `InstanceSpec::boot_mode`의 기본값 `kernel`은 iiOS 및 Linux 직접 부팅을 유지한다. `disk`는 x86 q35의 BIOS·설치 디스크·OS 디스크 부팅을 사용한다. `--boot-iso`, `--payload-iso`와 선택적인 `--firmware`는 인스턴스 소유 복제본으로 보관한다. Windows 기본 드라이버로 설치할 수 있도록 `--disk-bus sata`와 `--graphics vga`를 제공한다. `--allow-reboot`는 설치 중 OS의 재부팅을 허용한다.
 
+### Linux 직접 부팅의 데이터 매체 계약
+
+직접 부팅하는 Linux 게스트에도 읽기 전용 `--payload-iso`를 하나 연결할 수 있다.
+ARM64와 x86-64 모두 읽기 전용 virtio 블록 장치로 연결하며 커널·initramfs의 부팅
+경로는 유지한다. Debian cloud 커널에는 USB 저장 장치가 없을 수 있으므로 직접 부팅의
+데이터 매체가 USB 드라이버에 의존하지 않는다. 페이로드가 있는 정지된 인스턴스에서만 매체를 교체하고 인스턴스 UUID와
+운영체제 디스크는 유지한다. 설치 부팅 매체와 펌웨어는 계속 디스크 부팅 전용이다.
+매체 연결은 게스트의 마운트, 패키지 설치 또는 실제 빌드 성공을 뜻하지 않는다.
+`tools/guest_build.py`는 Linux 인스턴스 생성 시에도 `--payload-iso`와 지정한
+`--media-copy-rate`를 전달한다.
+인스턴스 생성의 `--clone-media`는 macOS에서 설치·페이로드·펌웨어 파일을
+독립적인 쓰기 시 복사본으로 먼저 복제한다. 복제가 불가능한 경우 선택한
+`--media-copy-rate`로 일반 복사하며, 원본의 변경 시각 메타데이터가 바뀔 수 있다.
+이 선택은 생성에만 적용하며 기존 인스턴스의 부팅 설정에는 저장하지 않는다.
+Python의 `Virtualizer.create_linux`도 커널, initramfs, 선택적인 베이스 디스크와
+페이로드를 명시적으로 받아 정지된 인스턴스를 만든다. `replace_payload`로 정지된
+인스턴스의 기존 매체를 교체할 수 있으며 이 어댑터는 OS를 설치하거나 시작하지 않는다.
+호스트 계약 테스트에서 두 아키텍처의 읽기 전용 장치 계획, 독립 복사와 정지 상태
+교체를 확인했다. 이번 변경에 대한 실제 게스트 부팅과 ISO 마운트는 검증하지 않았다.
+
+### 격리된 Debian의 오프라인 준비 계약
+
+선택적인 오프라인 초기화는 사용자가 무결성을 확인한 Debian 13 DVD를 읽기 전용
+virtio 페이로드로 연결하고, 그 DVD의 `trixie main` 패키지만 사용한다. 별도로
+검증한 ARM64 CMake 압축 파일과 Ninja 실행 파일을 개인 디스크에 넣는다. 준비 도구는
+두 도구의 명시적인 SHA-256과 필수 소스 묶음을 출력 생성 전에 검사한다. 이 모드에는
+iiSDKCore, iiJson, iiFileProvider Native, iiSDKBuilder와 빌드 작업자의 소스가 필요하다.
+게스트는 순서대로 Core, Native, Builder와 작업자를 빌드하고 개인 prefix에 설치한다.
+초기 설치 빌드는 제한된 메모리와 TCG 실행 시간을 고려해 worker 하나와 최적화 수준
+`-O0`을 사용한다. 이는 이후 사용자가 제출하는 앱의 빌드 설정을 고정하지 않는다.
+DVD의 패키지는 미리 검증된 설치 이미지에 포함된 로컬 입력으로 신뢰하며 네트워크
+저장소를 활성화하지 않는다. 도구 검증과 이미지 준비는 실제 게스트 부팅이나 패키지
+설치 성공의 증거가 아니다.
+
+오프라인 이미지 준비에는 다음 추가 인자를 사용한다. `NINJA_BINARY`는 ZIP에서 꺼낸
+ARM64 실행 파일이며, 두 해시는 각 파일 자체의 SHA-256이다. 소스 묶음의
+`sources.tar.gz`는 위에서 열거한 다섯 프로젝트를 `source/` 아래에 포함해야 한다.
+생성한 인스턴스에는 별도로 검증한 Debian DVD를 `--payload-iso`로 연결한다.
+
+```sh
+python3 -B tools/prepare_linux_build_guest.py --image "$IIV_DEBIAN_IMAGE" \
+  --payload "$IIV_OFFLINE_PAYLOAD" --output "$IIV_PRIVATE_IMAGE" --offline-dvd \
+  --cmake-archive "$IIV_CMAKE_ARCHIVE" --cmake-sha256 "$IIV_CMAKE_SHA256" \
+  --ninja-binary "$IIV_NINJA_BINARY" --ninja-sha256 "$IIV_NINJA_SHA256"
+```
+
+초기 작업의 명령과 산출물 경로는 게스트의 개인 설치 위치 `/opt/iiv/sdk`와
+프로젝트별 `build/`를 기준으로 작성한다. 서비스는 네트워크 준비를 기다리지 않는다.
+
+오프라인 부트스트랩은 모든 도구의 설치가 끝난 경우에만 준비 표식을 기록한다.
+이후 정지한 VM의 페이로드를 새 Linux 작업 ISO로 교체해 다시 부팅하면, 기존 도구를
+재설치하지 않고 작업별로 격리된 소스 사본과 argv 기반 작업 명세를 실행한다.
+작업 ISO는 신뢰된 빌드 프로필의 입력이며 임의의 신뢰할 수 없는 코드를 안전하게
+실행하는 샌드박스를 뜻하지 않는다. 작업 완료와 산출물 회수는 게스트의 실제 실행으로
+검증해야 한다.
+
+작업 명세에는 `steps`의 argv 배열과 제한 시간, 그리고 작업 디렉터리에서의 상대
+경로인 `artifacts`를 넣는다. 도구는 소스를 동결하고 `IIVJOB` 매체와 고유한 게스트
+작업 디렉터리를 만든다. 기존 빌드 결과와 심볼릭 링크는 소스 사본에서 제외한다.
+작업 명령은 셸 문장으로 합치지 않는다.
+작업 매체에는 UDF를 포함하고 게스트는 UDF를 먼저 마운트한다. UDF가 없는 Debian
+DVD는 ISO9660으로 다시 시도한다. 이 구분은 macOS의 기본 ISO9660 이름 변환으로
+`CMakeLists.txt` 등 소스 파일의 대소문자가 바뀌는 것을 막는다. 사용 중인 Linux
+커널은 작업 매체를 위해 UDF 파일시스템을 제공해야 한다.
+
+```sh
+python3 -B tools/linux_build_job.py --source "$IIV_PROJECT" \
+  --recipe "$IIV_JOB_RECIPE" --output "$IIV_JOB_OUTPUT"
+iivirtualizer set-payload "$IIV_VM_ID" --root "$IIV_VM_ROOT" \
+  --payload-iso "$IIV_JOB_OUTPUT/linux-job.iso"
+```
+
+매체 교체는 정지된 VM에만 허용한다. 새 작업은 다음 시작 시 실행하며 기존 첫 부팅
+결과와 구분한다. 호스트 테스트는 작업 격리와 부트스트랩 분기만 확인했다.
+
 Windows는 `--guest-channel serial`로 COM1을 빌드 작업자에 연결한다. Linux는 virtio 포트를 사용한다. iiOS의 Files·프로세스 게스트 프로토콜과 별개의 신뢰된 빌드 프로필이다. 빌드 VM에는 호스트 디렉터리를 쓰기 가능 공유하지 않는다.
 
 ## 구성 요소

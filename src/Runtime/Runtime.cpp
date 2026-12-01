@@ -25,7 +25,10 @@ struct Runtime::Impl final {
     ii::runtime::Concurrent operations;
     Impl(fs::path root, Backend engine, RuntimeOptions options)
         :store(std::move(root)),backend(std::move(engine)),
-         workers({.workers=options.workers,.capacity=options.capacity}),operations(workers) {
+         // Zero is iiVirtualizer's automatic setting. Select the bounded Core
+         // policy explicitly instead of inheriting Core's dormant default.
+         workers({.workers=options.workers,.capacity=options.capacity,
+                  .worker_policy=ii::runtime::RuntimeWorkerPolicy::bounded}),operations(workers) {
         if(!backend.start||!backend.control||!backend.guest) throw std::invalid_argument("Backend requires start, control and guest functions");
     }
     ~Impl() {(void)operations.close();}

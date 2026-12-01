@@ -41,10 +41,10 @@ static void help() {
         "        [--base-disk RAW] [--clone-base] [--network] [--forward HOST:GUEST]\n"
         "        [--kernel-args TEXT] [--graphics none|virtio-gpu|vga|ramfb]\n"
         "        [--boot kernel|disk] [--boot-iso ISO] [--payload-iso ISO] [--firmware FILE] [--firmware-vars FILE]\n"
-        "        [--media-copy-rate MiB-per-second (0..64)] [--direct-io]\n"
+        "        [--clone-media] [--media-copy-rate MiB-per-second (0..64)] [--direct-io]\n"
         "        [--disk-bus virtio|sata|nvme] [--guest-channel virtio|serial] [--allow-reboot] [--external-tpm] [--boot-disk-first]\n"
         "Stop:   [--force] [--timeout SECONDS]\n"
-        "Payload: --payload-iso ISO (stopped disk-boot VM with an existing payload slot)\n"
+        "Payload: --payload-iso ISO (stopped VM with an existing payload slot)\n"
         "Ready:  [--timeout SECONDS]\n";
 }
 int main(int argc,char** argv) {
@@ -70,6 +70,7 @@ int main(int argc,char** argv) {
             if(key=="--direct-io") {if(command!="create")throw std::invalid_argument("--direct-io is only valid for create");spec.direct_io=true;continue;}
             if(key=="--external-tpm") {if(command!="create")throw std::invalid_argument("--external-tpm is only valid for create");spec.external_tpm=true;continue;}
             if(key=="--clone-base") {if(command!="create")throw std::invalid_argument("--clone-base is only valid for create");spec.clone_base_disk=true;continue;}
+            if(key=="--clone-media") {if(command!="create")throw std::invalid_argument("--clone-media is only valid for create");spec.clone_media=true;continue;}
             if(i+1>=argc)throw std::invalid_argument("Missing value for "+key);
             std::string value=argv[++i];
             if(key=="--root")root=value;

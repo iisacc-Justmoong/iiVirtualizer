@@ -123,6 +123,7 @@ def main():
         vm=run('create','--arch',architecture,'--accel','tcg','--kernel',image['kernel'],'--initramfs',image['initramfs'],
                '--base-disk',image['base_disk'],'--kernel-args',image['kernel_command_line'],
                '--cpus','3','--memory','3072','--disk','16384','--network',
+               *(['--payload-iso',str(args.payload_iso.resolve()),'--media-copy-rate',str(args.media_copy_rate)] if args.payload_iso else []),
                *(['--direct-io'] if args.direct_io else []),*(['--clone-base'] if args.clone_base else []))
     memory_limit=Path('/sys/fs/cgroup/memory.max')
     check_container_memory(vm['memory_mib'],Path('/proc/meminfo').read_text(),

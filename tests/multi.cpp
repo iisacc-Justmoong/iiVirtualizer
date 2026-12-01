@@ -55,6 +55,15 @@ int main(int argc,char** argv) {
         v::fs::create_directories(root);auto kernel=root/"kernel",initrd=root/"initramfs";
         std::ofstream(kernel)<<"fixture";std::ofstream(initrd)<<"fixture";
         Engine engine;
+        {
+            // A default iiVirtualizer must explicitly request bounded workers
+            // even if the underlying iiSDKCore now defaults to no workers.
+            v::Runtime automatic(root/"automatic",engine.backend());
+            check(automatic.execution_stats().workers>0,"default runtime must have workers");
+            take(automatic.create({.id="auto",.cpus=1,.memory_mib=64,.disk_mib=16,.kernel=kernel,.initramfs=initrd}));
+            auto rows=take(automatic.snapshot());
+            check(rows.size()==1&&rows[0].result,"default runtime must execute a snapshot");
+        }
         v::Runtime runtime(root/"state",engine.backend(),{.workers=4,.capacity=8});
         check(runtime.execution_stats().workers==4,"one runtime must own the configured worker pool");
         auto create=[&](std::string id) {return take(runtime.create({.id=std::move(id),.cpus=1,.memory_mib=64,.disk_mib=16,.kernel=kernel,.initramfs=initrd}));};

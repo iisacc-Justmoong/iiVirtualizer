@@ -96,7 +96,29 @@ static void copy_base_disk(const fs::path& source,const fs::path& destination,bo
 }
 // Copy installer inputs in bounded chunks when the caller requests a rate.
 // Cache eviction is a best-effort hint, not a substitute for host monitoring.
-static void copy_media(const fs::path& source,const fs::path& destination,unsigned rate) {
+static void copy_media(const fs::path& source,const fs::path& destination,unsigned rate,bool prefer_clone) {
+#if defined(__APPLE__)
+    if(prefer_clone) {
+        struct stat before{};
+        if(::stat(source.c_str(),&before)!=0 || !S_ISREG(before.st_mode))
+            throw std::runtime_error("Source media is not a regular file");
+        if(::clonefile(source.c_str(),destination.c_str(),0)==0) {
+            struct stat after{};
+            if(::stat(source.c_str(),&after)!=0 || before.st_dev!=after.st_dev || before.st_ino!=after.st_ino ||
+               before.st_size!=after.st_size || before.st_mtimespec.tv_sec!=after.st_mtimespec.tv_sec ||
+               before.st_mtimespec.tv_nsec!=after.st_mtimespec.tv_nsec)
+                throw std::runtime_error("Source media changed during cloning");
+            fs::permissions(destination,fs::perms::owner_read|fs::perms::owner_write,fs::perm_options::replace);
+            return;
+        }
+        // The target is inside a new owned staging directory. A failed clone
+        // must not obstruct the same rate-limited fallback used without it.
+        std::error_code error;fs::remove(destination,error);
+        if(error)throw std::system_error(error,"remove incomplete media clone");
+    }
+#else
+    (void)prefer_clone;
+#endif
     if(!rate) {
         if(!iiFileProvider::native::copyFile(source,destination))throw std::runtime_error("Cannot copy media");
         return;
@@ -292,11 +314,12 @@ Result<Instance> Store::create(const InstanceSpec& input) {
         if(input.boot_mode==BootMode::kernel) {vm.spec.kernel=paths.directory/"kernel";vm.spec.initramfs=paths.directory/"initramfs";}
         vm.spec.base_disk.clear();
         vm.spec.clone_base_disk=false;
+        vm.spec.clone_media=false;
         vm.spec.media_copy_mib_per_second=0;
         vm.spec.initialize_disk=input.boot_mode==BootMode::kernel&&input.base_disk.empty()&&input.initialize_disk;
         if(input.boot_mode==BootMode::kernel) {iiFileProvider::native::copyFile(input.kernel,staging/"kernel");iiFileProvider::native::copyFile(input.initramfs,staging/"initramfs");}
         for(auto pair:{std::pair{"boot_iso",&vm.spec.boot_iso},std::pair{"payload_iso",&vm.spec.payload_iso},std::pair{"firmware",&vm.spec.firmware},std::pair{"firmware_vars",&vm.spec.firmware_vars}})
-            if(!pair.second->empty()) {copy_media(*pair.second,staging/pair.first,input.media_copy_mib_per_second);*pair.second=paths.directory/pair.first;}
+            if(!pair.second->empty()) {copy_media(*pair.second,staging/pair.first,input.media_copy_mib_per_second,input.clone_media);*pair.second=paths.directory/pair.first;}
         if(input.base_disk.empty()) { iiFileProvider::native::OutputFile file(staging/"data.raw",std::ios::binary);if(!file) throw std::runtime_error("Cannot create volume"); }
         else copy_base_disk(input.base_disk,staging/"data.raw",input.clone_base_disk);
         fs::resize_file(staging/"data.raw",input.disk_mib*1024*1024);
@@ -313,8 +336,10 @@ Result<Instance> Store::create(const InstanceSpec& input) {
     } catch(...) { std::error_code ignored;fs::remove_all(staging,ignored);throw; }
 }
 Result<void> Store::replace_payload(const Instance& vm, const fs::path& source) {
-    if(vm.spec.boot_mode!=BootMode::disk || vm.spec.payload_iso.empty())
-        return core::fail(core::ErrorCode::invalid_argument,"Instance has no disk-boot payload slot");
+    // A pre-existing owned payload slot is sufficient for either boot mode;
+    // Runtime checks that this instance is stopped before reaching the store.
+    if(vm.spec.payload_iso.empty())
+        return core::fail(core::ErrorCode::invalid_argument,"Instance has no payload slot");
     if(fs::is_symlink(source) || !fs::is_regular_file(source) || fs::file_size(source)==0)
         return core::fail(core::ErrorCode::invalid_argument,"Payload must be a nonempty regular file");
     const auto target=vm.paths.directory/"payload_iso";

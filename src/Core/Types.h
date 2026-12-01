@@ -53,6 +53,9 @@ struct InstanceSpec final {
     // Ask QEMU to bypass its host's file cache for owned block media while
     // retaining flush requests. Unsupported filesystems cause startup failure.
     bool direct_io = false;
+    // Creation-only copy-on-write hint for owned media. On unsupported hosts
+    // the configured media copy rate applies to the ordinary copy fallback.
+    bool clone_media = false;
 };
 struct InstancePaths final {
     fs::path directory, manifest, disk, qmp, agent, console, pid;

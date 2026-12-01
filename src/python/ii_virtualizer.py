@@ -54,7 +54,7 @@ class Virtualizer:
 
     def create_windows(self, instance_id, boot_iso, payload_iso, *, cpus=2,
                        memory_mib=4096, disk_mib=49152, accelerator='auto', media_copy_rate=0,
-                       direct_io=False):
+                       direct_io=False, clone_media=False):
         """Create a stopped x86-64 disk-first Windows build VM with private media."""
         return self._call('create', instance_id, '--arch', 'x86_64', '--accel', accelerator,
                           '--boot', 'disk', '--boot-iso', os.fspath(boot_iso),
@@ -62,7 +62,39 @@ class Virtualizer:
                           '--guest-channel', 'serial', '--graphics', 'vga', '--allow-reboot',
                           '--boot-disk-first', '--cpus', cpus, '--memory', memory_mib,
                           '--disk', disk_mib, '--media-copy-rate', media_copy_rate,
+                          *(['--clone-media'] if clone_media else []),
                           *(['--direct-io'] if direct_io else []))
+
+    def create_linux(self, instance_id, kernel, initramfs, *, base_disk=None,
+                     payload_iso=None, kernel_args='', architecture='aarch64',
+                     accelerator='auto', cpus=2, memory_mib=2048, disk_mib=16384,
+                     network=False, clone_base=False, direct_io=False, media_copy_rate=0,
+                     clone_media=False):
+        """Create a stopped kernel-boot VM and optionally copy a read-only data ISO.
+
+        The runtime owns the created files and enforces resource, input and state
+        validation. Source media remain caller-owned. This operation does not boot
+        the guest, mount the payload, or establish a usable compiler environment.
+        """
+        arguments = ['--arch', architecture, '--accel', accelerator, '--boot', 'kernel',
+                     '--kernel', os.fspath(kernel), '--initramfs', os.fspath(initramfs),
+                     '--cpus', cpus, '--memory', memory_mib, '--disk', disk_mib,
+                     '--media-copy-rate', media_copy_rate]
+        if base_disk is not None:
+            arguments += ['--base-disk', os.fspath(base_disk)]
+        if payload_iso is not None:
+            arguments += ['--payload-iso', os.fspath(payload_iso)]
+        if kernel_args:
+            arguments += ['--kernel-args', kernel_args]
+        if network:
+            arguments.append('--network')
+        if clone_base:
+            arguments.append('--clone-base')
+        if clone_media:
+            arguments.append('--clone-media')
+        if direct_io:
+            arguments.append('--direct-io')
+        return self._call('create', instance_id, *arguments)
 
     def describe(self, instance_id):
         """Read the VM's durable identity and observed backend state."""

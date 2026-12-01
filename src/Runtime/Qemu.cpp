@@ -103,11 +103,17 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
     if(s.architecture==Architecture::aarch64 && s.boot_mode==BootMode::disk)
         disk+=(s.boot_iso.empty()||s.boot_disk_first)?",bootindex=1":",bootindex=2";
     args.insert(args.end(),{"-device",std::move(disk)});
-    if(s.architecture==Architecture::aarch64 && (!s.boot_iso.empty() || !s.payload_iso.empty() || s.graphics==Graphics::ramfb))
+    const bool arm_usb_media=s.boot_mode==BootMode::disk && (!s.boot_iso.empty() || !s.payload_iso.empty());
+    if(s.architecture==Architecture::aarch64 && (arm_usb_media || s.graphics==Graphics::ramfb))
         args.insert(args.end(),{"-device","qemu-xhci,id=usb","-device","usb-kbd,bus=usb.0","-device","usb-tablet,bus=usb.0"});
     auto media=[&](const char* id,const fs::path& path,const char* x86device,bool boot) {
         if(path.empty())return;
-        if(s.architecture==Architecture::aarch64) {
+        if(!boot && s.boot_mode==BootMode::kernel) {
+            // A direct-boot guest already needs virtio-blk for its root disk;
+            // cloud kernels need not provide USB or IDE optical drivers.
+            block(id,path,true);
+            args.insert(args.end(),{"-device","virtio-blk-pci,drive="+std::string(id)});
+        } else if(s.architecture==Architecture::aarch64) {
             args.insert(args.end(),{"-drive","if=none,media=cdrom,format=raw,readonly=on,id="+std::string(id)+",file="+option_path(path)+(s.direct_io?",cache=none":""),
                 "-device","usb-storage,bus=usb.0,drive="+std::string(id)+(boot?(s.boot_disk_first?",bootindex=2":",bootindex=1"):"")});
         } else {block(id,path,true);args.insert(args.end(),{"-device",x86device});}
@@ -140,15 +146,19 @@ Backend qemu_backend(QemuOptions options) {
             for(auto p:{vm.paths.qmp,vm.paths.agent,vm.paths.pid}) {std::error_code e;fs::remove(p,e);if(e)return core::fail(core::ErrorCode::failed,e.message());}
             ii::process::Launch launch;launch.arguments=*args;launch.working_directory=vm.paths.directory;
             launch.input=ii::process::Input::closed;
+            // The detached daemon can retain inherited pipes while loading
+            // media. Do not make launch depend on another process closing
+            // those pipes; QMP validates this VM's identity and readiness.
+            launch.output=ii::process::Output::discard;
+            launch.error=ii::process::ErrorOutput::discard;
             auto child=ii::process::Process::start(launch);if(!child)return std::unexpected(child.error());
             ii::process::CommunicationOptions communication;
             communication.deadline=ii::core::Deadline::after(options.startup_timeout);
             communication.output_limit=65536;communication.error_limit=65536;
             auto done=child->communicate({},communication);if(!done)return std::unexpected(done.error());
             if(done->exit.reason!=ii::process::ExitReason::exited||done->exit.code!=0) {
-                std::string message(reinterpret_cast<const char*>(done->error.data()),done->error.size());
                 return core::fail(core::ErrorCode::failed,"QEMU launch failed (reason="+std::to_string(static_cast<int>(done->exit.reason))+
-                    ", code="+std::to_string(done->exit.code)+", signal="+std::to_string(done->exit.signal)+"): "+message);
+                    ", code="+std::to_string(done->exit.code)+", signal="+std::to_string(done->exit.signal)+"); stderr not captured");
             }
             auto ready=detail::qmp(vm,"query-status",options.timeout);
             if(!ready)return std::unexpected(ready.error());

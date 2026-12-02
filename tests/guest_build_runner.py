@@ -10,9 +10,35 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from guest_build import check_container_memory, check_windows_resources, validate_windows_reuse
+from guest_build import check_container_memory, check_windows_resources, validate_windows_reuse, verify_elf
 import guest_build
 from unittest.mock import patch
+
+# A completed guest job must not mistake an arbitrary file or the wrong
+# architecture for the native Linux executable it reports as an artifact.
+resources = Path(__file__).resolve().parents[1] / 'resources'
+with tempfile.TemporaryDirectory(dir=resources) as directory:
+    artifact = Path(directory) / 'app'
+    header = bytearray(64)
+    header[:7] = b'\x7fELF\x02\x01\x01'  # 64-bit, little endian, ELF v1
+    header[16:18] = (3).to_bytes(2, 'little')  # PIE/shared-object format
+    header[18:20] = (183).to_bytes(2, 'little')  # AArch64
+    header[20:24] = (1).to_bytes(4, 'little')
+    header[52:54] = (64).to_bytes(2, 'little')
+    artifact.write_bytes(header)
+    verify_elf(artifact, 'aarch64')
+    for payload, architecture in [(header[:20], 'aarch64'), (header, 'x86_64'),
+                                  (b'not-elf', 'aarch64'), (header, 'other')]:
+        artifact.write_bytes(payload)
+        try:
+            verify_elf(artifact, architecture)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Invalid Linux artifact was accepted')
+    header[18:20] = (62).to_bytes(2, 'little')  # x86-64
+    artifact.write_bytes(header)
+    verify_elf(artifact, 'x86_64')
 
 safe = {'state': 'stopped', 'architecture': 'x86_64', 'boot_mode': 'disk',
         'guest_channel': 'serial', 'network': False, 'boot_iso': 'installer.iso',
@@ -92,6 +118,28 @@ with tempfile.TemporaryDirectory(dir=resources) as directory:
     assert len(calls)==1 and calls[0][1]=='create'
     assert calls[0][calls[0].index('--payload-iso')+1]==str(payload.resolve())
     assert calls[0][calls[0].index('--media-copy-rate')+1]=='4'
+
+# An undeclared ELF must fail before any backend process is invoked.
+with tempfile.TemporaryDirectory(dir=resources) as directory:
+    root = Path(directory)
+    job = root / 'job.json'
+    job.write_text(json.dumps({'job': 'elf-fixture', 'steps': [], 'artifacts': []}))
+    args = ['guest_build.py', '--guest', 'linux', '--runtime', '/runtime', '--qemu', '/qemu',
+            '--id', 'linux-elf', '--job', str(job), '--root', str(root/'vms'),
+            '--output', str(root/'result'), '--verify-elf', 'undeclared']
+    original_iterdir = Path.iterdir
+    def isolated_listing(path):
+        return iter([Path('/sys/class/net/lo')]) if str(path)=='/sys/class/net' else original_iterdir(path)
+    with patch.object(sys, 'argv', args), patch.object(guest_build, 'require_test_container'), \
+            patch.object(guest_build, 'install_interrupt_handlers'), patch.object(Path, 'iterdir', isolated_listing), \
+            patch.object(guest_build.subprocess, 'run') as run:
+        try:
+            guest_build.main()
+        except ValueError as error:
+            assert 'ELF artifact must be declared' in str(error)
+        else:
+            raise AssertionError('Undeclared ELF artifact was accepted')
+        run.assert_not_called()
 if os.name == 'posix':
     # A signal during the potentially long media copy must terminate the owned
     # child command, even though no guest has started yet.

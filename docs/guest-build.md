@@ -85,6 +85,10 @@ iivirtualizer set-payload "$IIV_VM_ID" --root "$IIV_VM_ROOT" \
 
 Windows는 `--guest-channel serial`로 COM1을 빌드 작업자에 연결한다. Linux는 virtio 포트를 사용한다. iiOS의 Files·프로세스 게스트 프로토콜과 별개의 신뢰된 빌드 프로필이다. 빌드 VM에는 호스트 디렉터리를 쓰기 가능 공유하지 않는다.
 
+Linux 작업에 `--verify-elf`로 선언한 산출물을 지정하면 완료 전에 64비트
+리틀엔디언 ELF 헤더와 게스트 아키텍처의 머신 코드를 확인한다. 이 검사는 헤더의
+형식과 대상만 확인하며 프로그램 실행이나 전체 파일 내용의 무결성을 대신하지 않는다.
+
 ## 구성 요소
 
 - `src/builder/`: iiSDKCore Process로 argv 배열을 실행하는 C++23 작업자이다. 작업별 제한 시간, 실행 결과, 로그, 상대 경로 산출물을 전달한다. 외부 셸 명령문을 해석하지 않는다.

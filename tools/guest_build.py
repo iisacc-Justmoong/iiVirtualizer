@@ -26,6 +26,26 @@ def artifact_path(root,name):
     if root.resolve() not in destination.resolve().parents:raise ValueError('Artifact escaped output')
     return destination
 
+def verify_elf(path, architecture):
+    """Check a recovered Linux executable's ELF64 header and target machine.
+
+    The caller owns the artifact and its lifetime. Only the header is read;
+    this does not execute the file or prove its complete contents are valid.
+    Unsupported architectures, truncated input, and inconsistent header fields
+    fail explicitly before a success result can be produced.
+    """
+    machine = {'aarch64': 183, 'x86_64': 62}.get(architecture)
+    if machine is None:
+        raise ValueError('Unsupported Linux ELF architecture')
+    with Path(path).open('rb') as artifact:
+        header = artifact.read(64)
+    if len(header) != 64 or header[:7] != b'\x7fELF\x02\x01\x01':
+        raise ValueError('Expected a 64-bit little-endian ELF artifact')
+    kind, actual_machine, version = struct.unpack_from('<HHI', header, 16)
+    header_size = struct.unpack_from('<H', header, 52)[0]
+    if kind not in (2, 3) or actual_machine != machine or version != 1 or header_size != 64:
+        raise ValueError('Unexpected ELF executable header or machine')
+
 def validate_windows_reuse(vm, *, require_direct_io=False):
     """Reject reused VMs that do not match the isolated Windows build profile."""
     if (vm.get('state')!='stopped' or vm.get('architecture')!='x86_64' or
@@ -79,6 +99,7 @@ def main():
     parser.add_argument('--tcg-cache-mib',type=int,default=0,help='Limit the TCG translation cache in MiB; 0 uses the QEMU default')
     parser.add_argument('--expect-output',help='Require this text in the guest job output')
     parser.add_argument('--verify-pe',help='Require this declared artifact to be x86-64 PE')
+    parser.add_argument('--verify-elf',help='Require this declared Linux artifact to have an ELF64 header for the guest architecture')
     args=parser.parse_args();require_test_container('tcg')
     install_interrupt_handlers()
     if sorted(Path('/sys/class/net').iterdir(),key=lambda p:p.name)!=[Path('/sys/class/net/lo')]:
@@ -92,6 +113,8 @@ def main():
     output.mkdir(parents=True);(output/'artifacts').mkdir();job=json.loads(args.job.read_text())
     if args.verify_pe and args.verify_pe not in job['artifacts']:
         raise ValueError('The PE artifact must be declared by the job')
+    if args.verify_elf and (args.guest != 'linux' or args.verify_elf not in job['artifacts']):
+        raise ValueError('The ELF artifact must be declared by a Linux job')
     commands=[]
     architecture='x86_64' if args.guest=='windows' else json.loads(args.image.read_text())['architecture']
     def run(command,*options):
@@ -198,12 +221,14 @@ def main():
             if data[:2]!=b'MZ':raise ValueError('Missing Windows PE artifact')
             offset=struct.unpack_from('<I',data,60)[0]
             if data[offset:offset+4]!=b'PE\0\0' or struct.unpack_from('<H',data,offset+4)[0]!=0x8664:raise ValueError('Unexpected PE machine')
+        if args.verify_elf:
+            verify_elf(artifact_path(output/'artifacts',args.verify_elf),architecture)
         lifecycle=[run('pause'),run('resume'),run('describe')]
         if [row['state'] for row in lifecycle]!=['paused','running','running']:raise ValueError('VM lifecycle verification failed')
         result={'passed':True,'guest':args.guest,'architecture':architecture,'accelerator':selected_accelerator,'job':job['job'],'uuid':vm['uuid'],
                 'seconds':round(time.monotonic()-began,3),'recorded_at':datetime.now(timezone.utc).isoformat(),
                 'artifacts':artifacts,'expected_output_verified':bool(args.expect_output),
-                'verified_pe':args.verify_pe,'steps':len(exits),'instance':vm,'lifecycle':lifecycle}
+                'verified_pe':args.verify_pe,'verified_elf':args.verify_elf,'steps':len(exits),'instance':vm,'lifecycle':lifecycle}
     finally:
         interrupted=isinstance(sys.exc_info()[1],(TestInterrupted,KeyboardInterrupt))
         protect_cleanup_from_interrupts()

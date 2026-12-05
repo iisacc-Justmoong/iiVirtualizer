@@ -95,11 +95,25 @@ base = work / 'guest'
 fakebin = work / 'bin'
 fakebin.mkdir()
 log = work / 'guest-commands.log'
-for name in ('resize2fs', 'mount', 'tar', 'install', 'cmake', 'apt-get'):
+for name in ('resize2fs', 'mount', 'tar', 'install', 'cmake', 'apt-get', 'dpkg', 'sync'):
     tool = fakebin / name
     body = '#!/bin/sh\nprintf "%s\\n" "' + name + ' $*" >> "$IIV_TEST_COMMANDS"\n'
     if name == 'mount':
         body += 'if [ "${IIV_TEST_FALLBACK:-0}" = 1 ] && [ "$2" = udf ]; then exit 1; fi\n'
+    if name == 'sync':
+        body += ('if [ -f "$IIV_BOOTSTRAP_ROOT/ready" ]; then '
+                 'printf "%s\\n" "sync ready-present" >> "$IIV_TEST_COMMANDS"; else '
+                 'printf "%s\\n" "sync ready-absent" >> "$IIV_TEST_COMMANDS"; fi\n'
+                 'if [ "${IIV_TEST_SYNC_FAIL:-0}" = 1 ] || '
+                 '{ [ "${IIV_TEST_SYNC_FAIL_AFTER:-0}" = 1 ] && [ -f "$IIV_BOOTSTRAP_ROOT/ready" ]; }; '
+                 'then exit 1; fi\n')
+    if name == 'cmake':
+        body += ('if [ "${IIV_TEST_REBUILD:-0}" = 1 ]; then\n'
+                 '  case "$*" in *"--target iiv-build-agent"*)\n'
+                 '    cat > "$IIV_BOOTSTRAP_ROOT/work/source/iiVirtualizer/src/builder/build/iiv-build-agent" <<\'IIV_TEST_AGENT\'\n'
+                 '#!/bin/sh\nprintf "%s\\n" recovered-agent >> "$IIV_TEST_COMMANDS"\nIIV_TEST_AGENT\n'
+                 '    chmod +x "$IIV_BOOTSTRAP_ROOT/work/source/iiVirtualizer/src/builder/build/iiv-build-agent";;\n'
+                 '  esac\nfi\n')
     tool.write_text(body)
     tool.chmod(0o755)
 agent = base / 'work/source/iiVirtualizer/src/builder/build/iiv-build-agent'
@@ -117,6 +131,8 @@ assert 'mount -t udf ' in record and 'mount -t iso9660 ' in record, 'Debian ISO 
 apt = [line for line in record.splitlines() if line.startswith('apt-get ')]
 assert len(apt) == 2 and all('Dir::Etc::sourcelist=' in line and 'Dir::Etc::sourceparts=-' in line for line in apt)
 assert all('Acquire::Languages=none' in line for line in apt), 'Offline apt must not require translation indexes'
+assert 'dpkg --configure -a' in record and record.index('dpkg --configure -a') < record.rindex('apt-get '), \
+    'An interrupted package configuration must be resumed before package installation'
 assert 'http://' not in record and 'https://' not in record
 assert 'file:' in (base / 'dvd.sources.list').read_text()
 for project in ('iiSDKCore', 'iiFileProvider/Native', 'iiSDKBuilder', 'iiVirtualizer/src/builder'):
@@ -126,6 +142,53 @@ assert len(configures) == 4 and all('-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG' in 
 assert any('iiFileProvider/Native' in line and '-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG' in line for line in configures)
 assert 'agent ' in record
 assert (base / 'ready').is_file(), 'Readiness must be recorded only after a complete bootstrap'
+assert 'sync ready-absent' in record and 'sync ready-present' in record, \
+    'Build outputs must be synchronized before readiness and the readiness marker afterward'
+assert record.index('sync ready-absent') < record.index('sync ready-present') < record.index('agent ')
+
+# A failed durability barrier must not publish readiness or launch the agent.
+log.unlink()
+(base / 'ready').unlink()
+env['IIV_TEST_SYNC_FAIL']='1'
+assert subprocess.run(['/bin/sh',str(script)],env=env,timeout=30).returncode!=0
+assert not (base/'ready').exists() and 'agent ' not in log.read_text()
+env.pop('IIV_TEST_SYNC_FAIL')
+log.unlink()
+env['IIV_TEST_SYNC_FAIL_AFTER']='1'
+assert subprocess.run(['/bin/sh',str(script)],env=env,timeout=30).returncode!=0
+assert not (base/'ready').exists() and 'agent ' not in log.read_text()
+env.pop('IIV_TEST_SYNC_FAIL_AFTER')
+
+# If interrupted package configuration initially fails, resolve dependencies
+# from the same offline repository and retry before any source build.
+log.unlink()
+(base / 'ready').unlink(missing_ok=True)
+dpkg_stub=fakebin/'dpkg'
+dpkg_stub.write_text('#!/bin/sh\nprintf "%s\\n" "dpkg $*" >> "$IIV_TEST_COMMANDS"\n'
+                     'if [ ! -f "$IIV_TEST_DPKG_MARKER" ]; then : > "$IIV_TEST_DPKG_MARKER"; exit 1; fi\n')
+dpkg_stub.chmod(0o755)
+env['IIV_TEST_DPKG_MARKER']=str(work/'dpkg-repair-attempt')
+subprocess.run(['/bin/sh',str(script)],check=True,env=env,timeout=30)
+record=log.read_text()
+assert record.count('dpkg --configure -a')==2
+apt=[line for line in record.splitlines() if line.startswith('apt-get ')]
+assert len(apt)==3 and ' -f install ' in apt[1] and all('Dir::Etc::sourceparts=-' in line for line in apt)
+assert record.rindex('dpkg --configure -a')<record.index('cmake -S ') and (base/'ready').is_file()
+
+log.unlink()
+(base/'ready').unlink()
+dpkg_stub.write_text('#!/bin/sh\nprintf "%s\\n" "dpkg $*" >> "$IIV_TEST_COMMANDS"\nexit 1\n')
+apt_stub=fakebin/'apt-get'
+apt_stub.write_text('#!/bin/sh\nprintf "%s\\n" "apt-get $*" >> "$IIV_TEST_COMMANDS"\n'
+                    'case "$*" in *" -f install "*) exit 1;; esac\n')
+assert subprocess.run(['/bin/sh',str(script)],env=env,timeout=30).returncode!=0
+record=log.read_text()
+assert ' -f install ' in record and 'cmake -S ' not in record and 'agent ' not in record
+assert not (base/'ready').exists(), 'Failed repair cannot mark the guest ready'
+apt_stub.write_text('#!/bin/sh\nprintf "%s\\n" "apt-get $*" >> "$IIV_TEST_COMMANDS"\n')
+dpkg_stub.write_text('#!/bin/sh\nprintf "%s\\n" "dpkg $*" >> "$IIV_TEST_COMMANDS"\n')
+
+(base/'ready').touch()
 
 # On subsequent boots a new job medium is used without reinstalling packages.
 log.unlink()
@@ -136,10 +199,29 @@ subprocess.run(['/bin/sh', str(script)], check=True, env=env, timeout=30)
 record = log.read_text()
 assert 'reused-job' in record and 'apt-get ' not in record and 'cmake ' not in record
 
-# A package installation failure must prevent every build and agent execution.
+# A zero-length executable left after an interrupted shutdown cannot represent
+# a ready worker. Rebuild the owned target before processing an existing job.
 log.unlink()
 stage.unlink()
-(base / 'ready').unlink()
+(base / 'dvd/dists/trixie').mkdir(parents=True)
+agent.write_bytes(b'')
+env['IIV_TEST_REBUILD']='1'
+subprocess.run(['/bin/sh',str(script)],check=True,env=env,timeout=30)
+record=log.read_text()
+assert '--target clean' in record and '--target iiv-build-agent' in record and 'recovered-agent' in record
+assert 'apt-get ' not in record and 'sync ready-present' in record
+env.pop('IIV_TEST_REBUILD')
+
+# A failed repair cannot run an empty worker or claim that the job completed.
+log.unlink()
+agent.write_bytes(b'')
+assert subprocess.run(['/bin/sh',str(script)],env=env,timeout=30).returncode!=0
+assert 'recovered-agent' not in log.read_text()
+assert not (base / 'ready').exists(), 'A failed worker repair must revoke readiness'
+
+# A package installation failure must prevent every build and agent execution.
+log.unlink()
+(base / 'ready').unlink(missing_ok=True)
 apt_stub = fakebin / 'apt-get'
 apt_stub.write_text('#!/bin/sh\nprintf "%s\\n" "apt-get $*" >> "$IIV_TEST_COMMANDS"\nexit 1\n')
 apt_stub.chmod(0o755)

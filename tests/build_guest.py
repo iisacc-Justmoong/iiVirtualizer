@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Contract checks for cross-architecture and installer boot profiles."""
+import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -52,6 +54,19 @@ for arch in ('aarch64','x86_64'):
     assert updated['uuid']==linux['uuid'] and updated['state']=='stopped'
     assert Path(updated['payload_iso']).read_bytes()==b'next Linux job'
     assert fixture.read_bytes()==b'fixture'
+# Disk-booted ARM guests whose root disk already uses virtio-blk must be able
+# to read a data payload even when the guest kernel omits USB support. Keep
+# the medium read-only and do not add an unused USB controller.
+disk_linux=run('create','linux-arm-disk-payload','--arch','aarch64','--boot','disk',
+               '--firmware',fixture,'--payload-iso',fixture,'--disk-bus','virtio',
+               '--direct-io','--disk','16')
+assert disk_linux['state']=='stopped'
+disk_linux_plan=run('plan','linux-arm-disk-payload')
+assert 'virtio-blk-pci,drive=payload' in disk_linux_plan
+assert not any(value.startswith('usb-storage,') or value.startswith('qemu-xhci,') for value in disk_linux_plan)
+disk_nodes=[json.loads(disk_linux_plan[i+1]) for i,value in enumerate(disk_linux_plan) if value=='-blockdev']
+disk_payload=next(node for node in disk_nodes if node['node-name']=='payload')
+assert disk_payload['read-only'] and disk_payload['file']['cache']=={'direct':True,'no-flush':False}
 # Creation may clone owned media on supported filesystems; the fallback must
 # still preserve independent bytes and the original caller-owned inputs.
 cloned_media=run('create','cloned-media','--arch','x86_64','--boot','disk',
@@ -176,6 +191,36 @@ with clone_disk.open('r+b') as disk:
     assert disk.read(7)==b'fixture'
     disk.seek(0);disk.write(b'changed')
 assert fixture.read_bytes()==b'fixture', 'Guest disk writes changed the source image'
+# A sparse Linux base image should stay sparse when it is copied into a new
+# owned volume. This matters when reflinks are unavailable: copying holes as
+# data wastes both I/O and disk space. Only assert allocation on filesystems
+# that actually report sparse extents for the fixture.
+if sys.platform.startswith('linux') and hasattr(os,'SEEK_HOLE'):
+    sparse=root/'sparse-base.raw'
+    with sparse.open('w+b') as stream:
+        stream.seek(4096);stream.write(b'first extent')
+        stream.seek(16*1024*1024+17);stream.write(b'second extent')
+        stream.truncate(32*1024*1024);stream.flush();os.fsync(stream.fileno())
+        try:supports_sparse=os.lseek(stream.fileno(),0,os.SEEK_HOLE)<32*1024*1024
+        except OSError:supports_sparse=False
+    source_blocks=sparse.stat().st_blocks*512
+    if supports_sparse and source_blocks<16*1024*1024:
+        def digest(path):
+            value=hashlib.sha256()
+            with path.open('rb') as stream:
+                for block in iter(lambda:stream.read(1024*1024),b''):value.update(block)
+            return value.hexdigest()
+        source_digest=digest(sparse)
+        for label,flags in [('sparse-copy',()),('sparse-clone',('--clone-base',))]:
+            instance=run('create',label,'--kernel',fixture,'--initramfs',fixture,
+                         '--base-disk',sparse,'--disk','32',*flags)
+            copied=Path(instance['directory'])/'data.raw'
+            assert copied.stat().st_size==sparse.stat().st_size and digest(copied)==source_digest
+            assert copied.stat().st_blocks*512<=source_blocks+8*1024*1024, 'Sparse holes became allocated data'
+            with copied.open('r+b') as stream:
+                stream.seek(4096);stream.write(b'changed copy')
+            assert digest(sparse)==source_digest, 'Guest write changed the sparse base image'
+        assert digest(sparse)==source_digest, 'Copying changed the base image'
 run('create','clone-missing','--kernel',fixture,'--initramfs',fixture,'--clone-base',ok=False)
 run('create','arm-no-code','--arch','aarch64','--boot','disk','--firmware-vars',fixture,ok=False)
 run('create','vars-with-kernel','--kernel',fixture,'--initramfs',fixture,'--firmware-vars',fixture,ok=False)

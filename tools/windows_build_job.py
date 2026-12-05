@@ -10,6 +10,7 @@ import uuid
 
 from prepare_build_payload import snapshot
 from prepare_os_guests import generated_path
+from guest_build import validate_windows_shutdown
 
 
 DEFAULT_PATH = ('C:\\iiv\\tools;C:\\iiv\\tools\\clang\\bin;C:\\iiv\\tools\\cmake\\bin;'
@@ -28,6 +29,9 @@ def relative_name(value):
 
 def checked_recipe(recipe):
     """Validate the public job recipe before creating any output files."""
+    # Emulated native builds may take hours for a single step; keep the
+    # deadline finite and aligned with the native guest worker's limit.
+    max_step_ms = 24 * 60 * 60 * 1000
     if not isinstance(recipe, dict) or set(recipe) != {'steps', 'artifacts'}:
         raise ValueError('A recipe contains only steps and artifacts')
     steps, artifacts = recipe['steps'], recipe['artifacts']
@@ -46,8 +50,8 @@ def checked_recipe(recipe):
         if (not isinstance(args, list) or not 1 <= len(args) <= 256 or
                 any(not isinstance(arg, str) or '\0' in arg for arg in args) or not args[0]):
             raise ValueError('A build step needs a nonempty argv array')
-        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 3600000:
-            raise ValueError('A build step deadline must be 1..3600000 milliseconds')
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= max_step_ms:
+            raise ValueError(f'A build step deadline must be 1..{max_step_ms} milliseconds')
         item = dict(step)
         if 'cwd' in item:
             relative_name(item['cwd'])
@@ -58,9 +62,14 @@ def checked_recipe(recipe):
     return prepared, names
 
 
-def stage_job(source, recipe, output):
+def stage_job(source, recipe, output, *, shutdown=None):
     """Snapshot a project and create a uniquely identified, offline guest job."""
     steps, artifacts = checked_recipe(recipe)
+    if shutdown is not None:
+        # This checks the shape and canonical UUID now; the runner also
+        # compares it with the actual VM immediately before guest startup.
+        validate_windows_shutdown({'shutdown':shutdown},
+                                  {'uuid':shutdown.get('uuid') if isinstance(shutdown,dict) else None})
     source = Path(source).resolve(strict=True)
     output = generated_path(output)
     if not source.is_dir() or source == output or source in output.parents:
@@ -70,6 +79,8 @@ def stage_job(source, recipe, output):
     identity = uuid.uuid4().hex
     workspace = 'C:/iiv/jobs/' + identity
     job = {'job': identity, 'workspace': workspace, 'steps': steps, 'artifacts': artifacts}
+    if shutdown is not None:
+        job['shutdown'] = shutdown
     encoded = (json.dumps(job, indent=2) + '\n').encode('utf-8')
     if len(encoded) > 65536:
         raise ValueError('Job manifest exceeds the worker limit')
@@ -130,8 +141,11 @@ def main():
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--recipe', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--shutdown', type=Path,
+                        help='JSON object containing an explicit VM UUID and guest shutdown argv')
     args = parser.parse_args()
-    result = stage_job(args.source, json.loads(args.recipe.read_text()), args.output)
+    result = stage_job(args.source, json.loads(args.recipe.read_text()), args.output,
+                       shutdown=json.loads(args.shutdown.read_text()) if args.shutdown else None)
     result['iso'] = str(make_iso(result['output']))
     print(json.dumps(result, indent=2))
 

@@ -104,6 +104,7 @@ def send(path, rate, offset=0, length=None):
                 raise RuntimeError('Invalid sparse extent')
             position = data_at
             while position < end:
+                began = time.monotonic() if rate else None
                 data = os.pread(fd, min(CHUNK, end - position), position)
                 if not data:
                     raise RuntimeError('Source shortened during transfer')
@@ -118,9 +119,13 @@ def send(path, rate, offset=0, length=None):
                     sent_bytes += len(data)
                 position += len(data)
                 if rate:
-                    # Per-chunk pacing cannot accumulate credit during a long
-                    # disk stall and then burst when I/O resumes.
-                    time.sleep(len(data) / rate)
+                    # Read, compression and output time count toward this
+                    # chunk's interval. Never carry surplus time to the next
+                    # chunk, so a storage stall cannot create burst credit.
+                    elapsed = max(0.0, time.monotonic() - began)
+                    remaining = len(data) / rate - elapsed
+                    if remaining > 0:
+                        time.sleep(remaining)
                 if read_bytes // (64 * CHUNK) != (read_bytes - len(data)) // (64 * CHUNK):
                     print(json.dumps({'source_read': read_bytes, 'data_sent': sent_bytes, 'logical_offset': position - offset, 'logical_size': segment_size}), file=sys.stderr, flush=True)
             cursor = end

@@ -140,6 +140,11 @@ Result<std::string> agent(const Instance& vm,std::string_view command,std::chron
         socket.write("IIV1 "+vm.uuid+" "+std::string(command)+"\n");
         auto response=socket.line();
         if(!response.starts_with("IIV1 "+vm.uuid+" "))return core::fail(core::ErrorCode::invalid_argument,"Guest protocol or UUID mismatch");
+        // A matching identity alone is not an accepted shutdown request.
+        // Let the caller attempt its existing graceful fallback for a reject
+        // or unrelated response, while retaining independent exit observation.
+        if(command=="shutdown" && response!="IIV1 "+vm.uuid+" STOPPING")
+            return core::fail(core::ErrorCode::invalid_argument,"Guest shutdown acknowledgement mismatch");
         return response;
     });
 #else

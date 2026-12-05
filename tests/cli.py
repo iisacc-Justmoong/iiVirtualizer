@@ -125,6 +125,58 @@ def server(mode):
     else:assert 'mismatch' in result.stderr
 
 server('valid');server('wrong-id');server('wrong-uuid')
+
+def wrong_shutdown_reply_uses_power_button(reply):
+    """A matching UUID with the wrong reply cannot acknowledge shutdown."""
+    qmp_path=root/'demo'/'qmp.sock';agent_path=root/'demo'/'agent.sock'
+    qmp_ready=threading.Event();agent_ready=threading.Event();done=threading.Event()
+    errors=[];actions=[]
+    def qmp_worker():
+        try:
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server_socket:
+                server_socket.bind(str(qmp_path));server_socket.listen(4);server_socket.settimeout(.2);qmp_ready.set()
+                while not done.is_set():
+                    try:connection,_=server_socket.accept()
+                    except TimeoutError:continue
+                    with connection:
+                        f=connection.makefile('rwb',buffering=0);f.write(b'{"QMP":{}}\r\n')
+                        for n in (1,2,3):
+                            command=json.loads(f.readline());assert command['id']==n
+                            action=command['execute']
+                            if n==3:actions.append(action)
+                            value={} if n==1 else {'UUID':vm['uuid']} if n==2 else {'running':True} if action=='query-status' else {}
+                            f.write(json.dumps({'return':value,'id':n}).encode()+b'\r\n')
+                    if action=='system_powerdown':
+                        qmp_path.unlink();return
+        except Exception as error:errors.append(error)
+        finally:qmp_ready.set()
+    def agent_worker():
+        try:
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as server_socket:
+                server_socket.bind(str(agent_path));server_socket.listen(1);server_socket.settimeout(5);agent_ready.set()
+                connection,_=server_socket.accept()
+                with connection:
+                    f=connection.makefile('rwb',buffering=0)
+                    assert f.readline()==('IIV1 '+vm['uuid']+' shutdown\n').encode()
+                    f.write(('IIV1 '+vm['uuid']+' '+reply+'\n').encode())
+        except Exception as error:errors.append(error)
+        finally:agent_ready.set()
+    threads=[threading.Thread(target=qmp_worker,daemon=True),threading.Thread(target=agent_worker,daemon=True)]
+    for thread in threads:thread.start()
+    assert qmp_ready.wait(5) and agent_ready.wait(5)
+    try:
+        result=subprocess.run([str(exe),'stop','demo','--timeout','1','--root',str(root)],capture_output=True,text=True,timeout=10)
+    finally:
+        done.set()
+        for thread in threads:thread.join(5)
+        qmp_path.unlink(missing_ok=True);agent_path.unlink(missing_ok=True)
+    assert not any(thread.is_alive() for thread in threads) and not errors,errors
+    assert 'system_powerdown' in actions,actions
+    assert result.returncode==0 and json.loads(result.stdout)['state']=='stopped',result.stderr
+
+for reply in ('PONG','REJECTED','STOPPING extra'):
+    wrong_shutdown_reply_uses_power_button(reply)
+
 def quit_without_reply():
     path=root/'demo'/'qmp.sock'
     ready=threading.Event()

@@ -24,15 +24,18 @@ class Virtualizer:
     """
 
     def __init__(self, executable, root, *, qemu_x86_64=None, qemu_aarch64=None,
-                 tcg_cache_mib=0):
-        """Select the CLI, VM root, QEMU executables and optional TCG cache cap."""
+                 tcg_cache_mib=0, free_page_reporting=False):
+        """Select the CLI, VM root and optional QEMU execution policies."""
         if isinstance(tcg_cache_mib, bool) or not isinstance(tcg_cache_mib, int) or not 0 <= tcg_cache_mib <= 1024:
             raise ValueError('TCG cache must be 0..1024 MiB')
+        if type(free_page_reporting) is not bool:
+            raise ValueError('Free-page reporting must be a boolean')
         self.executable = os.fspath(executable)
         self.root = Path(root)
         self.qemu_x86_64 = os.fspath(qemu_x86_64) if qemu_x86_64 is not None else None
         self.qemu_aarch64 = os.fspath(qemu_aarch64) if qemu_aarch64 is not None else None
         self.tcg_cache_mib = tcg_cache_mib
+        self.free_page_reporting = free_page_reporting
 
     def _call(self, operation, instance_id, *arguments):
         """Execute one CLI operation as argv and return its JSON result."""
@@ -43,6 +46,8 @@ class Virtualizer:
             command += ['--qemu-aarch64', self.qemu_aarch64]
         if self.tcg_cache_mib:
             command += ['--tcg-cache-mib', str(self.tcg_cache_mib)]
+        if self.free_page_reporting:
+            command.append('--free-page-reporting')
         command += [str(value) for value in arguments]
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode:
@@ -107,6 +112,12 @@ class Virtualizer:
     def replace_payload(self, instance_id, payload_iso):
         """Replace the existing job medium on a confirmed stopped instance."""
         return self._call('set-payload', instance_id, '--payload-iso', os.fspath(payload_iso))
+
+    def set_io_mode(self, instance_id, mode):
+        """Change only a stopped VM's direct or buffered disk I/O policy."""
+        if mode not in ('direct', 'buffered'):
+            raise ValueError('I/O mode must be direct or buffered')
+        return self._call('set-io-mode', instance_id, '--mode', mode)
 
     def start(self, instance_id):
         """Start the owned VM and report its observed state."""

@@ -31,6 +31,9 @@ static std::string option_path(const fs::path& path) {
     return result;
 }
 Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOptions& options) {
+    return qemu_arguments(vm,options,QemuMemoryOptions{});
+}
+Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOptions& options,QemuMemoryOptions memory) {
     if(options.timeout.count()<=0||options.startup_timeout.count()<=0)return core::fail(core::ErrorCode::invalid_argument,"QEMU deadlines must be positive");
     if(auto v=validate(vm.spec);!v)return std::unexpected(v.error());
     if(!detail::valid_uuid(vm.uuid))return core::fail(core::ErrorCode::invalid_argument,"Invalid VM UUID");
@@ -103,14 +106,21 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
     if(s.architecture==Architecture::aarch64 && s.boot_mode==BootMode::disk)
         disk+=(s.boot_iso.empty()||s.boot_disk_first)?",bootindex=1":",bootindex=2";
     args.insert(args.end(),{"-device",std::move(disk)});
-    const bool arm_usb_media=s.boot_mode==BootMode::disk && (!s.boot_iso.empty() || !s.payload_iso.empty());
+    // An ARM guest booting solely from a virtio disk has the block driver it
+    // needs for its read-only data medium. Installer profiles retain their
+    // existing USB optical media, including Windows ARM/NVMe installers.
+    const bool arm_virtio_payload=s.boot_mode==BootMode::disk && s.boot_iso.empty() &&
+        s.disk_bus==DiskBus::virtio;
+    const bool arm_usb_media=s.boot_mode==BootMode::disk &&
+        (!s.boot_iso.empty() || (!s.payload_iso.empty() && !arm_virtio_payload));
     if(s.architecture==Architecture::aarch64 && (arm_usb_media || s.graphics==Graphics::ramfb))
         args.insert(args.end(),{"-device","qemu-xhci,id=usb","-device","usb-kbd,bus=usb.0","-device","usb-tablet,bus=usb.0"});
     auto media=[&](const char* id,const fs::path& path,const char* x86device,bool boot) {
         if(path.empty())return;
-        if(!boot && s.boot_mode==BootMode::kernel) {
-            // A direct-boot guest already needs virtio-blk for its root disk;
-            // cloud kernels need not provide USB or IDE optical drivers.
+        if(!boot && (s.boot_mode==BootMode::kernel ||
+                     (s.architecture==Architecture::aarch64 && arm_virtio_payload))) {
+            // These guests already need virtio-blk for their root disk; cloud
+            // kernels need not provide USB or IDE optical drivers.
             block(id,path,true);
             args.insert(args.end(),{"-device","virtio-blk-pci,drive="+std::string(id)});
         } else if(s.architecture==Architecture::aarch64) {
@@ -131,12 +141,19 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
         // User networking is opt-in. Forwarded services bind only to loopback.
         args.insert(args.end(),{"-netdev",net,"-device","virtio-net-pci,netdev=net"});
     } else args.insert(args.end(),{"-nic","none"});
+    // Append after the existing devices so enabling the optional reporting
+    // device does not reorder previously configured PCI devices.
+    if(memory.free_page_reporting)
+        args.insert(args.end(),{"-device","virtio-balloon-pci,free-page-reporting=on"});
     return args;
 }
 Backend qemu_backend(QemuOptions options) {
+    return qemu_backend(std::move(options),QemuMemoryOptions{});
+}
+Backend qemu_backend(QemuOptions options,QemuMemoryOptions memory) {
     return {
-        [options](const Instance& vm) -> Result<void> {
-            auto args=qemu_arguments(vm,options);if(!args)return std::unexpected(args.error());
+        [options,memory](const Instance& vm) -> Result<void> {
+            auto args=qemu_arguments(vm,options,memory);if(!args)return std::unexpected(args.error());
             if((vm.spec.boot_mode==BootMode::kernel&&(!fs::is_regular_file(vm.spec.kernel)||!fs::is_regular_file(vm.spec.initramfs)))||!fs::is_regular_file(vm.paths.disk))
                 return core::fail(core::ErrorCode::not_found,"Instance boot artifacts or volume are missing");
             for(const auto& media:{vm.spec.boot_iso,vm.spec.payload_iso,vm.spec.firmware,vm.spec.firmware_vars})if(!media.empty()&&!fs::is_regular_file(media))

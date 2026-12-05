@@ -35,7 +35,7 @@
       "document_id": "urn:iisacc:document:9d088be89881d9a01f34947f051ad344607950a87b9bea03df95a0500ab7ca4f",
       "source": "docs/DynamicLinking.md",
       "agent_json": "docs/DynamicLinking.agent.json",
-      "source_sha256": "b234ce8df35048c528d473c99d7666684903920932e2aecf48fb4e2e2dbb3eda",
+      "source_sha256": "0bc8929703510c1254ea5a59ff2599a5642d95567865bb64baec11c5f0006b9f",
       "role": "guide"
     },
     {
@@ -70,7 +70,7 @@
       "document_id": "urn:iisacc:document:b6a41417bc24c792ddb291acb9e4c256f768d61b46a2dc0efe58f36d5aa35d8e",
       "source": "docs/container-testing.md",
       "agent_json": "docs/container-testing.agent.json",
-      "source_sha256": "d122d89657c190c32f8faf52aba30eeba0f950499cd5cf6235b0589d51a922ad",
+      "source_sha256": "ca1cf3621befaeb1edd37ff7db255f4e6be9dce491bd06f463abbeb309f088f2",
       "role": "evidence"
     },
     {
@@ -105,7 +105,7 @@
       "document_id": "urn:iisacc:document:d5eeb2f3f90b2feeb1ab06841a94e429f225079a253bdc67de835ad76fd45aa4",
       "source": "docs/guest-build.md",
       "agent_json": "docs/guest-build.agent.json",
-      "source_sha256": "ed23c3611a03eb93fc8c63d0bc4dcbcc024e49530c4b0a7edb96761a0c43997c",
+      "source_sha256": "add93ea7201f6d520ef5a6bfc34c8ba4e1a9658f1a6a64e02ffe0e1e56be6bf5",
       "role": "guide"
     },
     {
@@ -119,7 +119,7 @@
       "document_id": "urn:iisacc:document:f5078b71825f80df4fe11a79b1f5bb8648097c27ff8a43ce6ca43232055597b8",
       "source": "docs/platform-guests.md",
       "agent_json": "docs/platform-guests.agent.json",
-      "source_sha256": "7bdfabf3d6f2a76883fd3b6b980c88482f5698295267c5e79847dec2601beafb",
+      "source_sha256": "8748bb23f14b417bb9198de1ab64c20da1bde764a5062b2b15d8510ae2636fb2",
       "role": "guide"
     },
     {
@@ -147,7 +147,7 @@
       "document_id": "urn:iisacc:document:bb7a388935ea65eae13fe12bbc407b480779b73e9ed595396ed444308d408e5b",
       "source": "docs/windows-build-workflow.md",
       "agent_json": "docs/windows-build-workflow.agent.json",
-      "source_sha256": "dc2cf752704e1e38b0457fcfaf07d77abcb6047f707882c6468ad9a72cf666b2",
+      "source_sha256": "368a5315ad054171b1466445d7f54a1dbb473b512b13d72468a32b0985f8c8f0",
       "role": "guide"
     }
   ],

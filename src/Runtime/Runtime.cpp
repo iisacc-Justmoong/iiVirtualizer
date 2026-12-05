@@ -65,7 +65,15 @@ struct Runtime::Impl final {
                 if(!shutdown)return std::unexpected(shutdown.error());
             } else {
                 auto shutdown=backend.guest(*vm,"shutdown");
-                if(!shutdown)return std::unexpected(shutdown.error());
+                if(!shutdown) {
+                    // A direct-boot Linux build guest may use this channel for
+                    // build events rather than the iiOS shutdown protocol.
+                    // The caller still requested a graceful stop: try the
+                    // virtual power button, then independently observe exit.
+                    // Never convert a failed graceful request into terminate.
+                    auto power=backend.control(*vm,Command::power_button);
+                    if(!power)return std::unexpected(power.error());
+                }
             }
         }
         const auto end=std::chrono::steady_clock::now()+timeout;

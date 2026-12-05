@@ -28,8 +28,8 @@ find_package(iiFileProviderNative 0.9 CONFIG REQUIRED HINTS "$ENV{HOME}/.local/S
 include(cmake/SourceHeaders.cmake)
 iivirtualizer_forward_source_headers("${CMAKE_CURRENT_BINARY_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(iiVirtualizer
-    src/Core/Types.cpp src/Runtime/Store.cpp
-    src/Runtime/Runtime.cpp src/Runtime/Qmp.cpp src/Runtime/Qemu.cpp src/Protocol/GuestProtocol.cpp src/Files/Files.cpp src/Files/FilesWire.cpp src/Processes/Processes.cpp src/Processes/ProcessWire.cpp src/Protocol/BinaryWire.cpp)
+    src/Core/Types.cpp src/Runtime/Store.cpp src/Runtime/MediaCopyPacing.cpp src/Runtime/DirectSparseCopy.cpp
+    src/Runtime/Runtime.cpp src/Runtime/IoMode.cpp src/Runtime/Qmp.cpp src/Runtime/Qemu.cpp src/Protocol/GuestProtocol.cpp src/Files/Files.cpp src/Files/FilesWire.cpp src/Processes/Processes.cpp src/Processes/ProcessWire.cpp src/Protocol/BinaryWire.cpp)
 add_library(iiVirtualizer::iiVirtualizer ALIAS iiVirtualizer)
 target_compile_features(iiVirtualizer PUBLIC cxx_std_23)
 target_link_libraries(iiVirtualizer PUBLIC iiSDKCore::Runtime PRIVATE iiJson::iiJson iiFileProvider::Native)
@@ -39,6 +39,9 @@ target_include_directories(iiVirtualizer PUBLIC
     PRIVATE src/Core src/Runtime src/Protocol src/Files src/Processes src/Gateway)
 set_target_properties(iiVirtualizer PROPERTIES POSITION_INDEPENDENT_CODE ON WINDOWS_EXPORT_ALL_SYMBOLS ON)
 if(BUILD_SHARED_LIBS)
+    # Shared consumers need the explicitly linked iiSDK dependency prefixes
+    # after installation as well as the library's own relocatable directory.
+    set_property(TARGET iiVirtualizer PROPERTY INSTALL_RPATH_USE_LINK_PATH TRUE)
     if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         set_target_properties(iiVirtualizer PROPERTIES FRAMEWORK TRUE FRAMEWORK_VERSION A MACOSX_FRAMEWORK_IDENTIFIER "com.iisacc.iiVirtualizer")
     elseif(APPLE)
@@ -118,6 +121,9 @@ if(BUILD_TESTING)
     add_executable(iiVirtualizer_contracts tests/contracts.cpp)
     target_link_libraries(iiVirtualizer_contracts PRIVATE iiVirtualizer)
     iiv_resource_test(iiVirtualizer.Contracts "$<TARGET_FILE:iiVirtualizer_contracts>" "@WORK@")
+    add_executable(iiVirtualizer_direct_sparse_copy tests/direct_sparse_copy.cpp)
+    target_link_libraries(iiVirtualizer_direct_sparse_copy PRIVATE iiVirtualizer)
+    iiv_resource_test(iiVirtualizer.DirectSparseCopy "$<TARGET_FILE:iiVirtualizer_direct_sparse_copy>" "@WORK@")
     add_executable(iiVirtualizer_provider_storage tests/provider_storage.cpp)
     target_link_libraries(iiVirtualizer_provider_storage PRIVATE iiVirtualizer)
     iiv_resource_test(iiVirtualizer.ProviderStorage "$<TARGET_FILE:iiVirtualizer_provider_storage>" "@WORK@/p")
@@ -169,6 +175,14 @@ if(BUILD_TESTING)
     add_test(NAME iiVirtualizer.ResumableDigest COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/resumable_digest.py")
     set_tests_properties(iiVirtualizer.ResumableDigest PROPERTIES SKIP_RETURN_CODE 77)
+    add_test(NAME iiVirtualizer.StreamDigest COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_digest.py")
+    add_test(NAME iiVirtualizer.StreamWriteback COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/stream_writeback.py")
+    if(UNIX)
+        add_test(NAME iiVirtualizer.SerialLogWriteback COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/serial_log_writeback.py")
+    endif()
     add_test(NAME iiVirtualizer.ChunkTransfer COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/chunk_transfer.py")
     set_tests_properties(iiVirtualizer.ChunkTransfer PROPERTIES SKIP_RETURN_CODE 77)
@@ -184,12 +198,19 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_build_job.py" "@WORK@")
     add_test(NAME iiVirtualizer.GuestBuildRunner COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/guest_build_runner.py")
+    iiv_resource_test(iiVirtualizer.BuildEventJournal "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_event_journal.py" "@WORK@")
     iiv_resource_test(iiVirtualizer.PythonApi "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python_api.py" "$<TARGET_FILE:iivirtualizer>" "@WORK@")
     add_test(NAME iiVirtualizer.InstalledPythonApi COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/install_python_api.py" "${CMAKE_COMMAND}"
         "${CMAKE_CURRENT_BINARY_DIR}" "$<TARGET_FILE:iivirtualizer>" "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+    if(BUILD_SHARED_LIBS AND UNIX AND NOT EMSCRIPTEN)
+        add_test(NAME iiVirtualizer.InstalledSharedRuntime COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/installed_runtime.py" "${CMAKE_COMMAND}"
+            "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+    endif()
     if(IIVIRTUALIZER_BUILD_BUILDER_AGENT)
         iiv_resource_test(iiVirtualizer.BuildAgent "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/build_agent.py" "$<TARGET_FILE:iiv-build-agent>" "@WORK@/ba")
@@ -241,7 +262,7 @@ endif()
 install(TARGETS iiVirtualizer iivirtualizer EXPORT iiVirtualizerTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} FRAMEWORK DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES src/Core/Types.h src/Runtime/Runtime.h src/Runtime/Qemu.h src/Protocol/GuestProtocol.h src/Files/Files.h src/Processes/Processes.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/iiVirtualizer)
+install(FILES src/Core/Types.h src/Runtime/Runtime.h src/Runtime/Qemu.h src/Runtime/IoMode.h src/Protocol/GuestProtocol.h src/Files/Files.h src/Processes/Processes.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/iiVirtualizer)
 if(IIVIRTUALIZER_BUILD_GATEWAY)
     install(FILES src/Gateway/Gateway.h src/Gateway/GatewayAgent.h src/Gateway/VmClient.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/iiVirtualizer)
 endif()

@@ -18,6 +18,25 @@ vm = api.create_windows('python-windows', installer, payload, disk_mib=16, media
                         direct_io=True, accelerator='tcg', clone_media=True)
 assert vm['state'] == 'stopped' and vm['boot_mode'] == 'disk'
 assert vm['guest_channel'] == 'serial' and vm['boot_disk_first'] and vm['direct_io']
+buffered = api.set_io_mode('python-windows', 'buffered')
+assert buffered['uuid'] == vm['uuid'] and buffered['direct_io'] is False
+buffered_plan = api.plan('python-windows')
+buffered_nodes = [json.loads(buffered_plan[i+1]) for i, value in enumerate(buffered_plan) if value == '-blockdev']
+buffered_data = next(node for node in buffered_nodes if node['node-name'] == 'data')
+assert buffered_data['file'].get('cache', {}).get('direct', False) is False
+assert buffered_data['file'].get('cache', {}).get('no-flush', False) is False
+direct = api.set_io_mode('python-windows', 'direct')
+assert direct['uuid'] == vm['uuid'] and direct['direct_io'] is True
+direct_plan = api.plan('python-windows')
+direct_nodes = [json.loads(direct_plan[i+1]) for i, value in enumerate(direct_plan) if value == '-blockdev']
+direct_data = next(node for node in direct_nodes if node['node-name'] == 'data')
+assert direct_data['file']['cache'] == {'direct': True, 'no-flush': False}
+try:
+    api.set_io_mode('python-windows', 'unbounded')
+except ValueError:
+    pass
+else:
+    raise AssertionError('Invalid I/O mode accepted')
 plan = api.plan('python-windows')
 assert plan[plan.index('-accel')+1] == 'tcg,tb-size=64'
 updated = api.replace_payload('python-windows', replacement)
@@ -39,6 +58,11 @@ assert not linux['network'] and Path(linux['payload_iso']).read_bytes()==b'first
 linux_plan=api.plan('python-linux')
 assert 'virtio-blk-pci,drive=payload' in linux_plan
 assert linux_plan[linux_plan.index('-append')+1]=='console=ttyAMA0'
+assert 'virtio-balloon-pci,free-page-reporting=on' not in linux_plan
+reporting_api=Virtualizer(sys.argv[1],root/'vms',tcg_cache_mib=64,free_page_reporting=True)
+reporting_plan=reporting_api.plan('python-linux')
+assert reporting_plan.count('virtio-balloon-pci,free-page-reporting=on')==1
+assert reporting_plan[reporting_plan.index('virtio-balloon-pci,free-page-reporting=on')-1]=='-device'
 with (Path(linux['directory'])/'data.raw').open('r+b') as volume:
     assert volume.read(12)==b'base fixture'
     volume.seek(0)
@@ -62,4 +86,11 @@ for invalid in (-1, 1025, True, '64'):
         pass
     else:
         raise AssertionError('Invalid TCG cache size accepted')
+for invalid in (1,None,'true'):
+    try:
+        Virtualizer(sys.argv[1],root/'vms',free_page_reporting=invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('Non-boolean free-page reporting option accepted')
 print('Python VM control and payload replacement passed')

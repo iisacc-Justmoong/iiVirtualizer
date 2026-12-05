@@ -4,13 +4,16 @@ from pathlib import Path
 import os
 import struct
 import hashlib
+import io
 import subprocess
 import sys
 import tempfile
 import zlib
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import sparse_transfer
 from sparse_transfer import create_destination, declared_allocation, prepare_source_io, release_written_cache
 
 assert declared_allocation(13, 8) == 13
@@ -28,6 +31,21 @@ if os.name == 'posix' and hasattr(os, 'SEEK_DATA'):
     with tempfile.TemporaryDirectory(dir=ROOT / 'resources') as temporary:
         source = Path(temporary) / 'source.bin'
         source.write_bytes(b'isolated-transfer-check')
+        # A slow read/write already satisfies the rate interval; adding a full
+        # second delay would penalize storage contention without limiting bursts.
+        class Sink:
+            buffer = io.BytesIO()
+        with patch.object(sparse_transfer.sys, 'stdout', Sink()), \
+                patch.object(sparse_transfer.time, 'monotonic', side_effect=[0.0, 1.0]), \
+                patch.object(sparse_transfer.time, 'sleep') as sleep:
+            sparse_transfer.send(source, 1024 * 1024)
+            assert not sleep.called, 'A slow chunk received an additional full pacing delay'
+        with patch.object(sparse_transfer.sys, 'stdout', Sink()), \
+                patch.object(sparse_transfer.time, 'monotonic', side_effect=[0.0, 0.01]), \
+                patch.object(sparse_transfer.time, 'sleep') as sleep:
+            sparse_transfer.send(source, 1024)
+            assert sleep.call_count == 1
+            assert abs(sleep.call_args.args[0] - (source.stat().st_size / 1024 - 0.01)) < 1e-9
         try:
             create_destination(source)
         except FileExistsError:

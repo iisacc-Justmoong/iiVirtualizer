@@ -11,11 +11,23 @@ IIV_CONSOLE=${IIV_CONSOLE:-/dev/ttyAMA0}
 [ -c "$IIV_CONSOLE" ] || IIV_CONSOLE=/dev/ttyS0
 IIV_WORK="$IIV_BASE/work"
 IIV_PREFIX="$IIV_BASE/sdk"
+IIV_AGENT_BUILD="$IIV_WORK/source/iiVirtualizer/src/builder/build"
+IIV_AGENT="$IIV_AGENT_BUILD/iiv-build-agent"
 mkdir -p "$IIV_WORK/build" "$IIV_BASE/dvd" "$IIV_BASE/tools/bin" "$IIV_BASE/tools/cmake"
 exec > "$IIV_WORK/build/bootstrap.log" 2>&1
 trap 'status=$?; if [ "$status" -ne 0 ]; then tail -100 "$IIV_WORK/build/bootstrap.log" > "$IIV_CONSOLE"; fi' EXIT
 echo IIV_OFFLINE_BOOTSTRAP_START > "$IIV_CONSOLE"
 export DEBIAN_FRONTEND=noninteractive
+# A ready marker must never become durable ahead of the installed toolchain
+# and worker. The guest owns both barriers; failure leaves no ready marker.
+mark_ready() {
+    sync
+    touch "$IIV_BASE/ready"
+    if ! sync; then
+        rm -f "$IIV_BASE/ready"
+        return 1
+    fi
+}
 resize2fs "$IIV_ROOT_DISK"
 # Generated job media use UDF so source filename case and long names survive
 # macOS ISO creation. The official Debian DVD can instead provide ISO9660.
@@ -23,6 +35,21 @@ if ! mount -t udf -o ro "$IIV_DVD_DEVICE" "$IIV_BASE/dvd"; then
     mount -t iso9660 -o ro "$IIV_DVD_DEVICE" "$IIV_BASE/dvd"
 fi
 if [ -f "$IIV_BASE/ready" ]; then
+    if [ ! -s "$IIV_AGENT" ] || [ ! -x "$IIV_AGENT" ]; then
+        # A forced shutdown can leave a zero-length worker even when an old
+        # readiness marker survived. Rebuild this owned target and its CMake
+        # dependencies instead of attempting to execute an empty file.
+        rm -f "$IIV_BASE/ready"
+        export PATH="$IIV_BASE/tools/cmake/bin:$IIV_BASE/tools/bin:$PATH"
+        export CMAKE_PREFIX_PATH="$IIV_PREFIX"
+        cmake --build "$IIV_AGENT_BUILD" --target clean
+        cmake --build "$IIV_AGENT_BUILD" --target iiv-build-agent --parallel 1
+        if [ ! -s "$IIV_AGENT" ] || [ ! -x "$IIV_AGENT" ]; then
+            echo 'The guest build agent repair did not produce an executable' >&2
+            exit 1
+        fi
+        mark_ready
+    fi
     if [ -f "$IIV_BASE/dvd/IIVJOB/stage.sh" ]; then
         # A generated, trusted job medium stages a unique workspace and
         # invokes the already installed worker with an argv manifest.
@@ -33,7 +60,7 @@ if [ -f "$IIV_BASE/ready" ]; then
         echo 'The payload is neither a prepared job nor the Debian DVD' >&2
         exit 1
     fi
-    exec "$IIV_WORK/source/iiVirtualizer/src/builder/build/iiv-build-agent" "$IIV_BASE/job.json" "$IIV_AGENT_PORT"
+    exec "$IIV_AGENT" "$IIV_BASE/job.json" "$IIV_AGENT_PORT"
 fi
 
 # A previously verified DVD is the sole package source. apt's normal remote
@@ -41,6 +68,14 @@ fi
 printf 'deb [trusted=yes] file:%s trixie main\n' "$IIV_BASE/dvd" > "$IIV_BASE/dvd.sources.list"
 apt-get -o Dir::Etc::sourcelist="$IIV_BASE/dvd.sources.list" -o Dir::Etc::sourceparts=- \
     -o Acquire::Languages=none update
+# An interrupted earlier package transaction must be completed before apt can
+# continue. If configuration needs dependencies, resolve them only from this
+# same offline repository and require the subsequent configuration to succeed.
+if ! dpkg --configure -a; then
+    apt-get -o Dir::Etc::sourcelist="$IIV_BASE/dvd.sources.list" -o Dir::Etc::sourceparts=- \
+        -o Acquire::Languages=none -f install -y --no-install-recommends
+    dpkg --configure -a
+fi
 apt-get -o Dir::Etc::sourcelist="$IIV_BASE/dvd.sources.list" -o Dir::Etc::sourceparts=- \
     -o Acquire::Languages=none \
     install -y --no-install-recommends g++ python3
@@ -76,6 +111,6 @@ cmake -S source/iiVirtualizer/src/builder -B source/iiVirtualizer/src/builder/bu
     -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG' \
     -DIIJSON_SOURCE="$IIV_WORK/source/iiJson"
 cmake --build source/iiVirtualizer/src/builder/build --parallel 1
-touch "$IIV_BASE/ready"
+mark_ready
 echo IIV_OFFLINE_AGENT_READY > "$IIV_CONSOLE"
-exec "$IIV_WORK/source/iiVirtualizer/src/builder/build/iiv-build-agent" "$IIV_BASE/job.json" "$IIV_AGENT_PORT"
+exec "$IIV_AGENT" "$IIV_BASE/job.json" "$IIV_AGENT_PORT"

@@ -10,9 +10,9 @@
   },
   "source": {
     "path": "docs/DynamicLinking.md",
-    "sha256": "b234ce8df35048c528d473c99d7666684903920932e2aecf48fb4e2e2dbb3eda",
-    "bytes": 474,
-    "line_count": 8,
+    "sha256": "0bc8929703510c1254ea5a59ff2599a5642d95567865bb64baec11c5f0006b9f",
+    "bytes": 834,
+    "line_count": 11,
     "encoding": "utf-8",
     "language": "ko"
   },
@@ -56,8 +56,8 @@
       "id": "b000005",
       "kind": "paragraph",
       "start_line": 8,
-      "end_line": 8,
-      "raw": "연결과 프로토콜 테스트는 가상 머신이나 애플리케이션을 시작하지 않는다.\n"
+      "end_line": 11,
+      "raw": "공유 라이브러리는 설치 시 자신의 상대 경로와 명시적으로 연결한 비시스템 iiSDK\n의존성의 라이브러리 경로를 보존한다. 해당 의존성은 별도로 설치돼 있어야 한다.\n연결과 프로토콜 검사는 가상 머신을 시작하지 않는다. 설치 검사는 임시 접두 경로에\n설치한 실행 파일의 도움말을 동적 라이브러리 환경변수 없이 실행해 의존성 탐색을 확인한다.\n"
     }
   ],
   "outline": [
@@ -81,8 +81,8 @@
       },
       {
         "block_id": "b000005",
-        "line": 8,
-        "text": "연결과 프로토콜 테스트는 가상 머신이나 애플리케이션을 시작하지 않는다.",
+        "line": 10,
+        "text": "연결과 프로토콜 검사는 가상 머신을 시작하지 않는다. 설치 검사는 임시 접두 경로에",
         "basis": "lexical_match",
         "context": "paragraph"
       }

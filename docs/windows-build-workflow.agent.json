@@ -10,9 +10,9 @@
   },
   "source": {
     "path": "docs/windows-build-workflow.md",
-    "sha256": "dc2cf752704e1e38b0457fcfaf07d77abcb6047f707882c6468ad9a72cf666b2",
-    "bytes": 20045,
-    "line_count": 98,
+    "sha256": "368a5315ad054171b1466445d7f54a1dbb473b512b13d72468a32b0985f8c8f0",
+    "bytes": 21276,
+    "line_count": 113,
     "encoding": "utf-8",
     "language": "ko"
   },
@@ -646,6 +646,50 @@
       "start_line": 98,
       "end_line": 98,
       "raw": "이 시험의 Apple container 1.7.1 명명 볼륨은 호스트 저장소 캐시를 켠 상태로 연결되었다. Apple은 Linux 파일 시스템 문제를 피하기 위해 이 설정을 기본값으로 사용하므로 캐시를 임의로 끄지 않는다. 설치 매체, 작업 매체와 중지된 시험 전용 볼륨 파일의 읽기 전용 매핑에서 `mincore`로 상주 페이지를 조회한 한 시점에는 모두 0바이트였다. 이는 해당 파일들의 그 시점 표본이며 다른 시스템 캐시나 메모리 압박의 원인을 특정하지 못한다.\n"
+    },
+    {
+      "kind": "blank",
+      "start_line": 99,
+      "end_line": 99,
+      "raw": "\n",
+      "id": "b000088"
+    },
+    {
+      "kind": "heading",
+      "start_line": 100,
+      "end_line": 100,
+      "raw": "## 정지된 인스턴스의 디스크 I/O 정책\n",
+      "id": "b000089",
+      "level": 2,
+      "title": "정지된 인스턴스의 디스크 I/O 정책"
+    },
+    {
+      "kind": "blank",
+      "start_line": 101,
+      "end_line": 101,
+      "raw": "\n",
+      "id": "b000090"
+    },
+    {
+      "kind": "paragraph",
+      "start_line": 102,
+      "end_line": 106,
+      "raw": "인스턴스가 실제로 정지된 것으로 백엔드에서 확인된 경우에만 디스크 I/O 정책을\n`direct` 또는 `buffered`로 변경할 수 있다. 변경은 동일 인스턴스 UUID와 볼륨을\n유지하며 매니페스트의 정책만 원자적으로 교체한다. 실행 중·일시 정지·상태 미확인\n인스턴스와 바뀐 식별자는 거부하고, 알 수 없는 매니페스트 필드는 보존한다.\nC++의 단일 실행 객체, CLI `set-io-mode`, Python 어댑터가 같은 계약을 제공한다.\n",
+      "id": "b000091"
+    },
+    {
+      "kind": "blank",
+      "start_line": 107,
+      "end_line": 107,
+      "raw": "\n",
+      "id": "b000092"
+    },
+    {
+      "kind": "paragraph",
+      "start_line": 108,
+      "end_line": 113,
+      "raw": "게스트 빌드 실행기의 `--direct-io`와 `--buffered-io`는 서로 배타적이며, 재사용\n인스턴스의 저장된 정책과 일치해야 한다. 둘 다 생략하면 이전 호환 동작을 유지한다.\n두 정책 모두 게스트의 플러시 요청을 보존한다. 버퍼 모드는 Linux 파일 캐시를\n사용할 수 있으므로 반복 읽기에 유리할 수 있지만 메모리 사용량이 늘 수 있다.\n컨테이너 cgroup 메모리 상한은 파일 캐시를 포함하며, 별도의 고정 캐시 할당량이나\n속도 개선을 보장하지 않는다. 이 선택은 호스트 여유 메모리 중단 기준이 아니다.\n",
+      "id": "b000093"
     }
   ],
   "outline": [
@@ -688,6 +732,14 @@
       "title": "검증 범위",
       "anchor": "검증-범위",
       "start_line": 58
+    },
+    {
+      "block_id": "b000089",
+      "parent_id": "b000001",
+      "level": 2,
+      "title": "정지된 인스턴스의 디스크 I/O 정책",
+      "anchor": "정지된-인스턴스의-디스크-i/o-정책",
+      "start_line": 100
     }
   ],
   "indexes": {

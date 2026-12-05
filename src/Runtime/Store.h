@@ -29,6 +29,9 @@ public:
     [[nodiscard]] Result<Instance> create(const InstanceSpec&);
     // Install a copied payload in an existing VM while its caller holds Lock.
     [[nodiscard]] Result<void> replace_payload(const Instance&, const fs::path& source);
+    // Replace only the I/O policy in a locked, previously inspected instance.
+    // Unknown manifest fields and the owned disk are retained.
+    [[nodiscard]] Result<void> set_direct_io(const Instance&, bool direct);
     [[nodiscard]] Result<void> erase(const Instance&);
 };
 } // namespace ii::virtualizer::detail

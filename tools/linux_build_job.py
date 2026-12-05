@@ -2,7 +2,7 @@
 """Stage a trusted, independent Linux job for an installed build guest."""
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -11,9 +11,34 @@ import uuid
 from prepare_build_payload import snapshot
 from prepare_os_guests import generated_path
 from windows_build_job import checked_recipe
+from guest_build import validate_shutdown_environment
 
 
 DEFAULT_PATH = '/opt/iiv/sdk/bin:/opt/iiv/tools/cmake/bin:/opt/iiv/tools/bin:/usr/bin:/bin'
+
+
+def checked_shutdown(value):
+    """Validate explicit VM-bound shutdown data before writing any output.
+
+    The returned copy remains argv data; the trusted caller supplies both
+    the VM identity and guest executable, and retains responsibility for the
+    authority granted by the resulting job medium.
+    """
+    if not isinstance(value, dict) or not {'uuid','argv'} <= set(value) or set(value)-{'uuid','argv','environment'}:
+        raise ValueError('Invalid Linux shutdown fields')
+    identity, arguments = value['uuid'], value['argv']
+    try:
+        if not isinstance(identity, str) or str(uuid.UUID(identity)) != identity:
+            raise ValueError('Invalid shutdown UUID')
+    except (ValueError, AttributeError, TypeError) as error:
+        raise ValueError('Invalid shutdown UUID') from error
+    if (not isinstance(arguments, list) or not 1 <= len(arguments) <= 16 or
+            any(not isinstance(arg, str) or not arg or len(arg.encode('utf-8')) > 4096 or '\0' in arg for arg in arguments) or
+            not PurePosixPath(arguments[0]).is_absolute()):
+        raise ValueError('Invalid Linux shutdown argv')
+    result={'uuid': identity, 'argv': list(arguments)}
+    if 'environment' in value:result['environment']=validate_shutdown_environment(value['environment'])
+    return result
 
 
 def stage_job(source, recipe, output):
@@ -22,7 +47,9 @@ def stage_job(source, recipe, output):
     The recipe remains argv data for the guest worker; it is never interpolated
     into a shell script. Existing output and source files are not modified.
     """
-    steps, artifacts = checked_recipe(recipe)
+    shutdown = checked_shutdown(recipe['shutdown']) if isinstance(recipe, dict) and 'shutdown' in recipe else None
+    common = {key: value for key, value in recipe.items() if key != 'shutdown'} if isinstance(recipe, dict) else recipe
+    steps, artifacts = checked_recipe(common)
     for original, step in zip(recipe['steps'], steps):
         if 'path' not in original:
             step['path'] = DEFAULT_PATH
@@ -35,6 +62,8 @@ def stage_job(source, recipe, output):
     identity = uuid.uuid4().hex
     job = {'job': identity, 'workspace': '/opt/iiv/jobs/' + identity,
            'steps': steps, 'artifacts': artifacts}
+    if shutdown is not None:
+        job['shutdown'] = shutdown
     encoded = (json.dumps(job, indent=2) + '\n').encode('utf-8')
     if len(encoded) > 65536:
         raise ValueError('Job manifest exceeds the worker limit')

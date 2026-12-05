@@ -4,6 +4,7 @@
 #include <iiVirtualizer/Types.h>
 #include <iiVirtualizer/Runtime.h>
 #include <iiVirtualizer/Qemu.h>
+#include <iiVirtualizer/IoMode.h>
 #include <iiVirtualizer/GuestProtocol.h>
 #include <iiVirtualizer/Files.h>
 #include <iiVirtualizer/Processes.h>

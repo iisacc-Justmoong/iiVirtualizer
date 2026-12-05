@@ -1,11 +1,13 @@
 #include <iiVirtualizer/Runtime.h>
 #include <iiVirtualizer/Qemu.h>
+#include <iiVirtualizer/IoMode.h>
 #include "Main.h"
 #include "../Runtime/Store.h"
 #include <iiSDKCore/Process/Process.h>
 #include <charconv>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -32,10 +34,10 @@ static Json outcome_json(const v::InstanceOutcome& row,bool flat=false) {
 static void help() {
     std::cout<<"iiVirtualizer "<<IIVIRTUALIZER_VERSION<<" - Linux + iiSDK virtual machine runtime\n"
         "Usage: iivirtualizer COMMAND [ID...] [OPTIONS]\n"
-        "Commands: doctor, create, list, describe, start, pause, resume, stop, remove, set-payload,\n"
+        "Commands: doctor, create, list, describe, start, pause, resume, stop, remove, set-payload, set-io-mode,\n"
         "          guest-info, wait-ready, console, plan\n"
         "          start-many, describe-many, pause-many, resume-many, stop-many\n"
-        "Global: --root PATH --qemu-aarch64 PATH --qemu-x86_64 PATH --tcg-cache-mib N --workers N --startup-timeout SECONDS --control-timeout SECONDS\n"
+        "Global: --root PATH --qemu-aarch64 PATH --qemu-x86_64 PATH --tcg-cache-mib N --free-page-reporting --workers N --startup-timeout SECONDS --control-timeout SECONDS\n"
         "Create: --kernel PATH --initramfs PATH [--arch aarch64|x86_64]\n"
         "        [--accel auto|hvf|kvm|tcg] [--cpus N] [--cpu-model MODEL] [--memory MiB] [--disk MiB]\n"
         "        [--base-disk RAW] [--clone-base] [--network] [--forward HOST:GUEST]\n"
@@ -45,6 +47,7 @@ static void help() {
         "        [--disk-bus virtio|sata|nvme] [--guest-channel virtio|serial] [--allow-reboot] [--external-tpm] [--boot-disk-first]\n"
         "Stop:   [--force] [--timeout SECONDS]\n"
         "Payload: --payload-iso ISO (stopped VM with an existing payload slot)\n"
+        "I/O:     set-io-mode ID --mode direct|buffered (stopped VM only)\n"
         "Ready:  [--timeout SECONDS]\n";
 }
 int main(int argc,char** argv) {
@@ -52,11 +55,12 @@ int main(int argc,char** argv) {
         if(argc<2||std::string_view(argv[1])=="--help"||std::string_view(argv[1])=="help") {help();return 0;}
         const std::string command=argv[1];
         if(command=="--version") {std::cout<<IIVIRTUALIZER_VERSION<<'\n';return 0;}
-        const std::set<std::string> commands{"doctor","create","list","describe","start","pause","resume","stop","remove","set-payload","guest-info","wait-ready","console","plan","start-many","describe-many","pause-many","resume-many","stop-many"};
+        const std::set<std::string> commands{"doctor","create","list","describe","start","pause","resume","stop","remove","set-payload","set-io-mode","guest-info","wait-ready","console","plan","start-many","describe-many","pause-many","resume-many","stop-many"};
         if(!commands.contains(command))throw std::invalid_argument("Unknown command: "+command);
-        v::fs::path root=ii::virtualizer::cli::default_instance_root;v::QemuOptions engine;
+        v::fs::path root=ii::virtualizer::cli::default_instance_root;v::QemuOptions engine;v::QemuMemoryOptions memory;
         v::RuntimeOptions runtime_options;std::vector<std::string> ids;const bool many=command.ends_with("-many");
         v::InstanceSpec spec;spec.architecture=v::host_architecture();
+        std::optional<v::IoMode> io_mode;
         bool force=false;std::uint64_t timeout=command=="wait-ready"?30:10;
         std::set<std::string> seen;
         for(int i=2;i<argc;++i) {
@@ -71,6 +75,7 @@ int main(int argc,char** argv) {
             if(key=="--external-tpm") {if(command!="create")throw std::invalid_argument("--external-tpm is only valid for create");spec.external_tpm=true;continue;}
             if(key=="--clone-base") {if(command!="create")throw std::invalid_argument("--clone-base is only valid for create");spec.clone_base_disk=true;continue;}
             if(key=="--clone-media") {if(command!="create")throw std::invalid_argument("--clone-media is only valid for create");spec.clone_media=true;continue;}
+            if(key=="--free-page-reporting") {memory.free_page_reporting=true;continue;}
             if(i+1>=argc)throw std::invalid_argument("Missing value for "+key);
             std::string value=argv[++i];
             if(key=="--root")root=value;
@@ -82,6 +87,11 @@ int main(int argc,char** argv) {
             else if(key=="--workers") {auto n=number(value);if(n<1||n>256)throw std::invalid_argument("Worker count must be 1..256");runtime_options.workers=static_cast<std::size_t>(n);}
             else if(key=="--timeout") {if(command!="stop"&&command!="stop-many"&&command!="wait-ready")throw std::invalid_argument("--timeout requires stop, stop-many or wait-ready");timeout=number(value);if(timeout>3600)throw std::invalid_argument("Timeout exceeds one hour");}
             else if(key=="--payload-iso" && command=="set-payload") {if(value.empty())throw std::invalid_argument("Payload path is empty");spec.payload_iso=v::fs::absolute(value);}
+            else if(key=="--mode" && command=="set-io-mode") {
+                if(value=="direct")io_mode=v::IoMode::direct;
+                else if(value=="buffered")io_mode=v::IoMode::buffered;
+                else throw std::invalid_argument("I/O mode must be direct or buffered");
+            }
             else {
                 if(command!="create")throw std::invalid_argument("Create option used with "+command+": "+key);
                 if(key=="--kernel")spec.kernel=v::fs::absolute(value);
@@ -109,6 +119,7 @@ int main(int argc,char** argv) {
         if((many&&ids.empty())||(!many&&command!="list"&&command!="doctor"&&spec.id.empty()))throw std::invalid_argument("Instance id is required");
         if((command=="list"||command=="doctor")&&!spec.id.empty())throw std::invalid_argument("This command does not accept an instance id");
         if(command=="set-payload"&&spec.payload_iso.empty())throw std::invalid_argument("set-payload requires --payload-iso");
+        if(command=="set-io-mode"&&!io_mode)throw std::invalid_argument("set-io-mode requires --mode");
         if(command=="doctor") {
             auto executable=v::host_architecture()==v::Architecture::aarch64?engine.aarch64_executable:engine.x86_64_executable;
             ii::process::Launch launch;launch.arguments={executable.string(),"--version"};
@@ -119,7 +130,12 @@ int main(int argc,char** argv) {
                 {"iisdk_process",Json(ii::process::capabilities().launch)},{"qemu_available",Json(available)},{"qemu",Json(executable.string())},{"version",Json(version)},
                 {"hardware_boot_verified",Json(false)}}));return available?0:2;
         }
-        v::Runtime runtime(root,v::qemu_backend(engine),runtime_options);
+        if(command=="set-io-mode") {
+            v::IoModeChange change(root,v::qemu_backend(engine,memory));
+            print(v::detail::instance_json(take(change.execute(spec.id,*io_mode))));
+            return 0;
+        }
+        v::Runtime runtime(root,v::qemu_backend(engine,memory),runtime_options);
         if(many) {
             auto operation=v::Operation::describe;
             if(command=="start-many")operation=v::Operation::start;
@@ -155,7 +171,7 @@ int main(int argc,char** argv) {
             } while(std::chrono::steady_clock::now()<end);
             throw std::runtime_error("Guest readiness timed out: "+error);
         } else if(command=="plan") {
-            Json::Array array;for(const auto& arg:take(v::qemu_arguments(take(runtime.describe(spec.id)),engine)))array.emplace_back(arg);print(Json(std::move(array)));
+            Json::Array array;for(const auto& arg:take(v::qemu_arguments(take(runtime.describe(spec.id)),engine,memory)))array.emplace_back(arg);print(Json(std::move(array)));
         } else if(command=="console") {
             auto vm=take(runtime.describe(spec.id));std::ifstream file(vm.paths.console,std::ios::binary);
             if(!file)throw std::runtime_error("Console log is not available");

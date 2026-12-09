@@ -74,6 +74,19 @@ Earlier host-run ARM64 HVF and TCG boot verification covered iiSDK PID 1, persis
 
 Host and guest file creation normally uses iiFileProvider Native, including lock files, boot counters, instance manifests and raw volume staging. An explicit macOS base-disk clone can use the filesystem's copy-on-write operation before falling back to the provider. The Linux guest links the provider statically; cross toolchains must configure both C and C++ compilers. See [file provider contract](docs/FileProvider.md).
 
+## License
+
+SPDX-License-Identifier: Apache-2.0
+
+iiVirtualizer is an iiSDK module licensed under the
+[Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`).
+The copyright notice is `Copyright (c) 2026 iisacc`. Attribution for this
+distribution is in [NOTICE](NOTICE). The Korean statement of the same policy
+is [docs/License.md](docs/License.md).
+
+Third-party and vendored code, libraries, fonts, tools, and model weights
+keep their original licenses.
+
 <!-- workspace-docs:readme:start -->
 ## Documentation entry points
 
@@ -82,3 +95,10 @@ Host and guest file creation normally uses iiFileProvider Native, including lock
 - Human documentation: [documentation index](docs/README.md).
 - Structured agent documentation: [agent index](docs/agent-index.json).
 <!-- workspace-docs:readme:end -->
+
+---
+수정: Codex (GPT-6) · 2026-12-10 01:43 KST · 라이선스 충돌과 문서 정합성 정리
+
+## 작성·변경 기록
+
+- 변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.

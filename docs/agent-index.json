@@ -13,15 +13,15 @@
     {
       "document_id": "urn:iisacc:document:90c810a181df2039f148f2862f4f703534f6d82b65a184796d9f6ef698f67557",
       "source": "AGENT.md",
-      "agent_json": "docs/Entrypoints/AGENT.agent.json",
-      "source_sha256": "1ed0532c7fa8affa174a1676b10a0f3ef6973294078a9c0e52e36117939e19e2",
+      "agent_json": "docs/entrypoints/AGENT.agent.json",
+      "source_sha256": "9c32b6b2825610883fa2d6014a04bcb1f4d51c119932f4f23588cb4b64ffa64f",
       "role": "instructions"
     },
     {
       "document_id": "urn:iisacc:document:9e2474b72c45128b11e6ad6600a97eab0558b9cb3d4b8d794a386ed88c32114f",
       "source": "README.md",
-      "agent_json": "docs/Entrypoints/README.agent.json",
-      "source_sha256": "b0a151d6679dc62404113759e7f7f653df847ea136a187eed10ce615185e9acc",
+      "agent_json": "docs/entrypoints/README.agent.json",
+      "source_sha256": "8d1a9b9dfdb42d30b3a75a8e1b1e97b2ac381feb6dcdc4a6f4932d47d1fcecad",
       "role": "overview"
     },
     {
@@ -49,7 +49,7 @@
       "document_id": "urn:iisacc:document:153ac787ab25e8e60ad4344d40fc328562b5c18e4c0982769563e56d58a92e98",
       "source": "docs/README.md",
       "agent_json": "docs/README.agent.json",
-      "source_sha256": "40b0297334cd0441e291164d07479dc97bc74e1848ba3e53788cf374a3296306",
+      "source_sha256": "dfb6666acfcb1d2edfa9e75d7eaddd369232c0547e8f7c9dc673edd486c8e3cc",
       "role": "overview"
     },
     {
@@ -148,6 +148,13 @@
       "source": "docs/windows-build-workflow.md",
       "agent_json": "docs/windows-build-workflow.agent.json",
       "source_sha256": "368a5315ad054171b1466445d7f54a1dbb473b512b13d72468a32b0985f8c8f0",
+      "role": "guide"
+    },
+    {
+      "document_id": "urn:iisacc:document:4ad6125174e8a332b4eda847df8c828e507142b0fdb4f8ded1a44cd3ea8cfe45",
+      "source": "docs/License.md",
+      "agent_json": "docs/License.agent.json",
+      "source_sha256": "c9eedf5bc2fd89cb9a8bb84ba6ebf79693abc525a32e2417b7ddc78bed635342",
       "role": "guide"
     }
   ],

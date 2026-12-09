@@ -10,9 +10,9 @@
   },
   "source": {
     "path": "README.md",
-    "sha256": "3c8099a788d2bfdcd238598c6e4a4a37fdc92c032d07695de53572de1210fafe",
-    "bytes": 10707,
-    "line_count": 100,
+    "sha256": "8d1a9b9dfdb42d30b3a75a8e1b1e97b2ac381feb6dcdc4a6f4932d47d1fcecad",
+    "bytes": 10970,
+    "line_count": 104,
     "encoding": "utf-8",
     "language": "en"
   },
@@ -297,11 +297,11 @@
       "raw": "\n"
     },
     {
-      "id": "b000039",
       "kind": "paragraph",
       "start_line": 63,
       "end_line": 63,
-      "raw": "Guest-native builds can boot Debian and Windows Server Core, compile iiSDKCore plus a C++23 application inside the guest, execute the resulting application, and stream native ELF/PE artifacts back to the host. Foreign CPU architectures select QEMU TCG automatically; matching architectures retain native acceleration. Disk boot profiles support owned installer/payload media, SATA, standard VGA and installation reboots. See the [Korean guest build guide](docs/guest-build.md), `tools/prepare_build_payload.py`, and `tools/guest_build.py`.\n"
+      "raw": "Guest-native builds can boot Debian and Windows Server Core, compile iiSDKCore plus a C++23 application inside the guest, execute the resulting application, and stream native ELF/PE artifacts back to the host. Foreign CPU architectures select QEMU TCG automatically; matching architectures retain native acceleration. Disk boot profiles support owned installer/payload media, SATA, standard VGA and installation reboots. Kernel-boot guests can also own a read-only payload medium and replace it while stopped; the guest must provide its own mount and installation logic. See the [Korean guest build guide](docs/guest-build.md), `tools/prepare_build_payload.py`, and `tools/guest_build.py`.\n",
+      "id": "b000039"
     },
     {
       "id": "b000040",
@@ -395,13 +395,13 @@
       "raw": "\n"
     },
     {
-      "id": "b000053",
       "kind": "heading",
       "start_line": 77,
       "end_line": 77,
       "raw": "## License\n",
       "level": 2,
-      "title": "License"
+      "title": "License",
+      "id": "b000053"
     },
     {
       "id": "b000054",
@@ -411,11 +411,11 @@
       "raw": "\n"
     },
     {
-      "id": "b000055",
       "kind": "paragraph",
       "start_line": 79,
       "end_line": 79,
-      "raw": "SPDX-License-Identifier: Apache-2.0\n"
+      "raw": "SPDX-License-Identifier: Apache-2.0\n",
+      "id": "b000055"
     },
     {
       "id": "b000056",
@@ -425,11 +425,11 @@
       "raw": "\n"
     },
     {
-      "id": "b000057",
       "kind": "paragraph",
       "start_line": 81,
       "end_line": 85,
-      "raw": "iiVirtualizer is an iiSDK module licensed under the\n[Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`).\nThe copyright notice is `Copyright (c) 2026 iisacc`. Attribution for this\ndistribution is in [NOTICE](NOTICE). The Korean statement of the same policy\nis [docs/License.md](docs/License.md).\n"
+      "raw": "iiVirtualizer is an iiSDK module licensed under the\n[Apache License, Version 2.0](LICENSE) (SPDX `Apache-2.0`).\nThe copyright notice is `Copyright (c) 2026 iisacc`. Attribution for this\ndistribution is in [NOTICE](NOTICE). The Korean statement of the same policy\nis [docs/License.md](docs/License.md).\n",
+      "id": "b000057"
     },
     {
       "id": "b000058",
@@ -439,11 +439,11 @@
       "raw": "\n"
     },
     {
-      "id": "b000059",
       "kind": "paragraph",
       "start_line": 87,
       "end_line": 88,
-      "raw": "iisacc products are licensed under the GNU Affero General Public License,\nversion 3 or later (AGPL-3.0-or-later).\n"
+      "raw": "Third-party and vendored code, libraries, fonts, tools, and model weights\nkeep their original licenses.\n",
+      "id": "b000059"
     },
     {
       "id": "b000060",
@@ -454,46 +454,32 @@
     },
     {
       "id": "b000061",
-      "kind": "paragraph",
+      "kind": "html",
       "start_line": 90,
-      "end_line": 91,
-      "raw": "Third-party and vendored code, libraries, fonts, tools, and model weights\nkeep their original licenses.\n"
+      "end_line": 90,
+      "raw": "<!-- workspace-docs:readme:start -->\n"
     },
     {
       "id": "b000062",
+      "kind": "heading",
+      "start_line": 91,
+      "end_line": 91,
+      "raw": "## Documentation entry points\n",
+      "level": 2,
+      "title": "Documentation entry points"
+    },
+    {
+      "id": "b000063",
       "kind": "blank",
       "start_line": 92,
       "end_line": 92,
       "raw": "\n"
     },
     {
-      "id": "b000063",
-      "kind": "html",
-      "start_line": 93,
-      "end_line": 93,
-      "raw": "<!-- workspace-docs:readme:start -->\n"
-    },
-    {
       "id": "b000064",
-      "kind": "heading",
-      "start_line": 94,
-      "end_line": 94,
-      "raw": "## Documentation entry points\n",
-      "level": 2,
-      "title": "Documentation entry points"
-    },
-    {
-      "id": "b000065",
-      "kind": "blank",
-      "start_line": 95,
-      "end_line": 95,
-      "raw": "\n"
-    },
-    {
-      "id": "b000066",
       "kind": "list",
-      "start_line": 96,
-      "end_line": 99,
+      "start_line": 93,
+      "end_line": 96,
       "raw": "- Human overview: this English `README.md`.\n- Agent instructions: [AGENT.md](AGENT.md).\n- Human documentation: [documentation index](docs/README.md).\n- Structured agent documentation: [agent index](docs/agent-index.json).\n",
       "items": [
         {
@@ -519,11 +505,69 @@
       ]
     },
     {
-      "id": "b000067",
+      "id": "b000065",
       "kind": "html",
+      "start_line": 97,
+      "end_line": 97,
+      "raw": "<!-- workspace-docs:readme:end -->\n"
+    },
+    {
+      "id": "b000066",
+      "kind": "blank",
+      "start_line": 98,
+      "end_line": 98,
+      "raw": "\n"
+    },
+    {
+      "kind": "thematic_break",
+      "start_line": 99,
+      "end_line": 99,
+      "raw": "---\n",
+      "id": "b000067"
+    },
+    {
+      "kind": "paragraph",
       "start_line": 100,
       "end_line": 100,
-      "raw": "<!-- workspace-docs:readme:end -->\n"
+      "raw": "수정: Codex (GPT-6) · 2026-12-10 01:43 KST · 라이선스 충돌과 문서 정합성 정리\n",
+      "id": "b000068"
+    },
+    {
+      "id": "b000069",
+      "kind": "blank",
+      "start_line": 101,
+      "end_line": 101,
+      "raw": "\n"
+    },
+    {
+      "kind": "heading",
+      "start_line": 102,
+      "end_line": 102,
+      "raw": "## 작성·변경 기록\n",
+      "level": 2,
+      "title": "작성·변경 기록",
+      "id": "b000070"
+    },
+    {
+      "id": "b000071",
+      "kind": "blank",
+      "start_line": 103,
+      "end_line": 103,
+      "raw": "\n"
+    },
+    {
+      "kind": "list",
+      "start_line": 104,
+      "end_line": 104,
+      "raw": "- 변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.\n",
+      "items": [
+        {
+          "marker": "-",
+          "text": "변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.",
+          "checked": null
+        }
+      ],
+      "id": "b000072"
     }
   ],
   "outline": [
@@ -544,16 +588,73 @@
       "start_line": 77
     },
     {
-      "block_id": "b000064",
+      "block_id": "b000062",
       "parent_id": "b000001",
       "level": 2,
       "title": "Documentation entry points",
       "anchor": "documentation-entry-points",
-      "start_line": 94
+      "start_line": 91
+    },
+    {
+      "block_id": "b000070",
+      "parent_id": "b000001",
+      "level": 2,
+      "title": "작성·변경 기록",
+      "anchor": "작성변경-기록",
+      "start_line": 102
     }
   ],
   "indexes": {
     "directive_candidates": [
+      {
+        "block_id": "b000015",
+        "line": 22,
+        "text": "Guest workloads use the mandatory **society-v1** filesystem profile. Writable work, home and temporary files stay in `/data/Society.societycontainer/Files`; a private read-only runtime root, an unprivileged identity, cleared capabilities and a syscall filter prevent changes to the guest OS or direct access to its raw disk. Missing confinement prerequisites block application execution. Existing stopped VMs can receive the new initramfs through `tools/upgrade_guest.py` with a backup and unchanged disk/UUID. See the [filesystem contract](docs/filesystem.md).",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000017",
+        "line": 24,
+        "text": "`Gateway::files` and `Runtime::files` provide per-VM directory listing, metadata, binary reads, exclusive creation, chunked writes, directory creation, no-replace moves and nonrecursive deletion. Each operation is authorized separately and executes in a confined guest worker with only the `Files` directory mounted as writable data. File contents use bounded binary chunks; SSH and guest frame bindings retain the runtime/VM/request identity. See the [Files API guide](docs/files-api.md) and `example/gateway-file-*.json`.",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000025",
+        "line": 41,
+        "text": "Run tests that boot a VM only inside a dedicated, resource-limited Linux",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000025",
+        "line": 42,
+        "text": "container. Use QEMU TCG inside that container and expose only the test's own",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000035",
+        "line": 59,
+        "text": "Gateway builds additionally use iiNetwork, iiAccountManagerNative and OpenSSL 3 or later. Set `OPENSSL_ROOT_DIR` for a keg-only installation. `-DIIVIRTUALIZER_BUILD_GATEWAY=OFF` excludes the gateway API and executable.",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000037",
+        "line": 61,
+        "text": "The **VmClient** binds an application runtime to one remote VM with typed process, file, monitoring and lifecycle calls. Managed processes survive SSH disconnects and expose binary stdin/stdout/stderr, cursor-based bounded output, retained exit status, idempotent launch keys and explicit release. Linux cgroups contain descendants and enforce memory/task budgets; application execution retains the mandatory Files-only sandbox. Lightweight VM metrics and process metadata are separate from log payloads. See the [Korean process API guide](docs/processes-api.md) and `example/gateway-process-*.json`.",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
+      {
+        "block_id": "b000039",
+        "line": 63,
+        "text": "Guest-native builds can boot Debian and Windows Server Core, compile iiSDKCore plus a C++23 application inside the guest, execute the resulting application, and stream native ELF/PE artifacts back to the host. Foreign CPU architectures select QEMU TCG automatically; matching architectures retain native acceleration. Disk boot profiles support owned installer/payload media, SATA, standard VGA and installation reboots. Kernel-boot guests can also own a read-only payload medium and replace it while stopped; the guest must provide its own mount and installation logic. See the [Korean guest build guide](docs/guest-build.md), `tools/prepare_build_payload.py`, and `tools/guest_build.py`.",
+        "basis": "lexical_match",
+        "context": "paragraph"
+      },
       {
         "block_id": "b000041",
         "line": 65,
@@ -683,31 +784,31 @@
         "line": 85
       },
       {
-        "block_id": "b000066",
+        "block_id": "b000064",
         "label": "AGENT.md",
         "target": "AGENT.md",
         "kind": "relative",
-        "line": 97
+        "line": 94
       },
       {
-        "block_id": "b000066",
+        "block_id": "b000064",
         "label": "documentation index",
         "target": "docs/README.md",
         "kind": "relative",
-        "line": 98
+        "line": 95
       },
       {
-        "block_id": "b000066",
+        "block_id": "b000064",
         "label": "agent index",
         "target": "docs/agent-index.json",
         "kind": "relative",
-        "line": 99
+        "line": 96
       }
     ],
     "tables": []
   },
   "provenance": {
-    "generator": "workspace-docs",
+    "generator": "codex-document-projection",
     "version": "1.0.0",
     "profile": "lossless-blocks-v1",
     "derived": true

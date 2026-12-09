@@ -2,7 +2,6 @@
 """Prepare pinned Debian/Android verification guests beneath resources/."""
 import argparse
 import gzip
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,6 +13,7 @@ import tarfile
 
 from prepare_guest import cpio_bytes, unpack_cpio
 from resource_paths import dependency_root, resource_path
+from stream_digest import digest_file, digest_file_many
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,17 +23,14 @@ def generated_path(path):
 
 
 def digest(path, algorithm='sha256'):
-    value = hashlib.new(algorithm)
-    with Path(path).open('rb') as stream:
-        for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b''):
-            value.update(chunk)
-    return value.hexdigest()
+    return digest_file(path, algorithm, release_read_cache=True)
 
 
 def verify(path, source):
-    for algorithm, expected in [(source['checksum_algorithm'], source['checksum']),
-                                ('sha256', source['sha256'])]:
-        if digest(path, algorithm) != expected:
+    checks = [(source['checksum_algorithm'], source['checksum']), ('sha256', source['sha256'])]
+    actual = digest_file_many(path, (algorithm for algorithm, _ in checks), release_read_cache=True)
+    for algorithm, expected in checks:
+        if actual[algorithm] != expected:
             raise ValueError('Upstream image checksum mismatch: ' + str(path))
 
 

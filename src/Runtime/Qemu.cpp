@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <fstream>
 #include <limits>
+#include <utility>
 #if defined(__unix__) || defined(__APPLE__)
 #include <csignal>
 #include <unistd.h>
@@ -30,11 +31,18 @@ static std::string option_path(const fs::path& path) {
     return result;
 }
 Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOptions& options) {
+    return qemu_arguments(vm,options,QemuMemoryOptions{});
+}
+Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOptions& options,QemuMemoryOptions memory) {
     if(options.timeout.count()<=0||options.startup_timeout.count()<=0)return core::fail(core::ErrorCode::invalid_argument,"QEMU deadlines must be positive");
     if(auto v=validate(vm.spec);!v)return std::unexpected(v.error());
     if(!detail::valid_uuid(vm.uuid))return core::fail(core::ErrorCode::invalid_argument,"Invalid VM UUID");
     const auto& s=vm.spec;
     auto accelerator=select_accelerator(s.architecture,s.accelerator);
+    if(options.tcg_cache_mib>1024)
+        return core::fail(core::ErrorCode::invalid_argument,"TCG cache must be 0..1024 MiB");
+    if(options.tcg_cache_mib && accelerator!=Accelerator::tcg)
+        return core::fail(core::ErrorCode::invalid_argument,"TCG cache size requires the TCG accelerator");
     if(accelerator!=Accelerator::tcg && s.architecture!=host_architecture())
         return core::fail(core::ErrorCode::unsupported,"Hardware virtualization requires matching host and guest architectures; select tcg explicitly for emulation");
 #if !defined(__APPLE__)
@@ -50,9 +58,11 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
     return core::fail(core::ErrorCode::unsupported,"Persistent QEMU adapter currently supports macOS and Linux");
 #endif
     auto executable=s.architecture==Architecture::aarch64?options.aarch64_executable:options.x86_64_executable;
+    auto accelerator_argument=std::string(name(accelerator));
+    if(options.tcg_cache_mib)accelerator_argument+=",tb-size="+std::to_string(options.tcg_cache_mib);
     std::vector<std::string> args{executable.string(),"-name",s.id,"-uuid",vm.uuid,"-nodefaults","-display","none","-monitor","none",
         "-machine",s.architecture==Architecture::aarch64?"virt,gic-version=3":"q35",
-        "-accel",std::string(name(accelerator)),"-cpu",s.cpu_model.empty()?(accelerator==Accelerator::tcg?(s.architecture==Architecture::aarch64?"cortex-a72":"max"):"host"):s.cpu_model,
+        "-accel",std::move(accelerator_argument),"-cpu",s.cpu_model.empty()?(accelerator==Accelerator::tcg?(s.architecture==Architecture::aarch64?"cortex-a72":"max"):"host"):s.cpu_model,
         "-smp",std::to_string(s.cpus),"-m",std::to_string(s.memory_mib)};
     if(s.boot_mode==BootMode::kernel) {
         auto line=s.kernel_command_line.empty()?std::string(s.architecture==Architecture::aarch64?"console=ttyAMA0":"console=ttyS0")+
@@ -62,9 +72,10 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
     } else {
         if(s.architecture==Architecture::x86_64)
             args.insert(args.end(),{"-boot",s.boot_iso.empty()?"order=c":s.boot_disk_first?"order=cd,menu=off":"order=c,once=d,menu=off"});
+        const auto flash_cache=s.direct_io?",cache=none":"";
         if(!s.firmware_vars.empty()) {
-            args.insert(args.end(),{"-drive","if=pflash,format=raw,unit=0,readonly=on,file="+option_path(s.firmware),
-                "-drive","if=pflash,format=raw,unit=1,file="+option_path(s.firmware_vars)});
+            args.insert(args.end(),{"-drive","if=pflash,format=raw,unit=0,readonly=on,file="+option_path(s.firmware)+flash_cache,
+                "-drive","if=pflash,format=raw,unit=1,file="+option_path(s.firmware_vars)+flash_cache});
         } else if(!s.firmware.empty())args.insert(args.end(),{"-bios",s.firmware.string()});
     }
     args.insert(args.end(),{"-qmp","unix:"+option_path(vm.paths.qmp)+",server=on,wait=off"});
@@ -82,9 +93,12 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
             "-chardev",channel,"-device","virtio-serial-pci","-device","virtserialport,chardev=agent,name=org.iisacc.agent"});
     }
     auto block=[&](std::string id,const fs::path& path,bool readonly) {
+        detail::Json::Object file{{"driver",detail::Json("file")},{"filename",detail::Json(path.string())}};
+        if(s.direct_io)file.emplace("cache",detail::Json(detail::Json::Object{{"direct",detail::Json(true)},
+                                                                           {"no-flush",detail::Json(false)}}));
         args.insert(args.end(),{"-blockdev",detail::json_text(detail::Json(detail::Json::Object{{"driver",detail::Json("raw")},
             {"node-name",detail::Json(id)},{"read-only",detail::Json(readonly)},
-            {"file",detail::Json(detail::Json::Object{{"driver",detail::Json("file")},{"filename",detail::Json(path.string())}})}}))});
+            {"file",detail::Json(std::move(file))}}))});
     };
     block("data",vm.paths.disk,false);
     auto disk=s.disk_bus==DiskBus::sata?std::string("ide-hd,drive=data,bus=ide.0"):
@@ -92,12 +106,25 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
     if(s.architecture==Architecture::aarch64 && s.boot_mode==BootMode::disk)
         disk+=(s.boot_iso.empty()||s.boot_disk_first)?",bootindex=1":",bootindex=2";
     args.insert(args.end(),{"-device",std::move(disk)});
-    if(s.architecture==Architecture::aarch64 && (!s.boot_iso.empty() || !s.payload_iso.empty() || s.graphics==Graphics::ramfb))
+    // An ARM guest booting solely from a virtio disk has the block driver it
+    // needs for its read-only data medium. Installer profiles retain their
+    // existing USB optical media, including Windows ARM/NVMe installers.
+    const bool arm_virtio_payload=s.boot_mode==BootMode::disk && s.boot_iso.empty() &&
+        s.disk_bus==DiskBus::virtio;
+    const bool arm_usb_media=s.boot_mode==BootMode::disk &&
+        (!s.boot_iso.empty() || (!s.payload_iso.empty() && !arm_virtio_payload));
+    if(s.architecture==Architecture::aarch64 && (arm_usb_media || s.graphics==Graphics::ramfb))
         args.insert(args.end(),{"-device","qemu-xhci,id=usb","-device","usb-kbd,bus=usb.0","-device","usb-tablet,bus=usb.0"});
     auto media=[&](const char* id,const fs::path& path,const char* x86device,bool boot) {
         if(path.empty())return;
-        if(s.architecture==Architecture::aarch64) {
-            args.insert(args.end(),{"-drive","if=none,media=cdrom,format=raw,readonly=on,id="+std::string(id)+",file="+option_path(path),
+        if(!boot && (s.boot_mode==BootMode::kernel ||
+                     (s.architecture==Architecture::aarch64 && arm_virtio_payload))) {
+            // These guests already need virtio-blk for their root disk; cloud
+            // kernels need not provide USB or IDE optical drivers.
+            block(id,path,true);
+            args.insert(args.end(),{"-device","virtio-blk-pci,drive="+std::string(id)});
+        } else if(s.architecture==Architecture::aarch64) {
+            args.insert(args.end(),{"-drive","if=none,media=cdrom,format=raw,readonly=on,id="+std::string(id)+",file="+option_path(path)+(s.direct_io?",cache=none":""),
                 "-device","usb-storage,bus=usb.0,drive="+std::string(id)+(boot?(s.boot_disk_first?",bootindex=2":",bootindex=1"):"")});
         } else {block(id,path,true);args.insert(args.end(),{"-device",x86device});}
     };
@@ -114,12 +141,19 @@ Result<std::vector<std::string>> qemu_arguments(const Instance& vm,const QemuOpt
         // User networking is opt-in. Forwarded services bind only to loopback.
         args.insert(args.end(),{"-netdev",net,"-device","virtio-net-pci,netdev=net"});
     } else args.insert(args.end(),{"-nic","none"});
+    // Append after the existing devices so enabling the optional reporting
+    // device does not reorder previously configured PCI devices.
+    if(memory.free_page_reporting)
+        args.insert(args.end(),{"-device","virtio-balloon-pci,free-page-reporting=on"});
     return args;
 }
 Backend qemu_backend(QemuOptions options) {
+    return qemu_backend(std::move(options),QemuMemoryOptions{});
+}
+Backend qemu_backend(QemuOptions options,QemuMemoryOptions memory) {
     return {
-        [options](const Instance& vm) -> Result<void> {
-            auto args=qemu_arguments(vm,options);if(!args)return std::unexpected(args.error());
+        [options,memory](const Instance& vm) -> Result<void> {
+            auto args=qemu_arguments(vm,options,memory);if(!args)return std::unexpected(args.error());
             if((vm.spec.boot_mode==BootMode::kernel&&(!fs::is_regular_file(vm.spec.kernel)||!fs::is_regular_file(vm.spec.initramfs)))||!fs::is_regular_file(vm.paths.disk))
                 return core::fail(core::ErrorCode::not_found,"Instance boot artifacts or volume are missing");
             for(const auto& media:{vm.spec.boot_iso,vm.spec.payload_iso,vm.spec.firmware,vm.spec.firmware_vars})if(!media.empty()&&!fs::is_regular_file(media))
@@ -129,15 +163,19 @@ Backend qemu_backend(QemuOptions options) {
             for(auto p:{vm.paths.qmp,vm.paths.agent,vm.paths.pid}) {std::error_code e;fs::remove(p,e);if(e)return core::fail(core::ErrorCode::failed,e.message());}
             ii::process::Launch launch;launch.arguments=*args;launch.working_directory=vm.paths.directory;
             launch.input=ii::process::Input::closed;
+            // The detached daemon can retain inherited pipes while loading
+            // media. Do not make launch depend on another process closing
+            // those pipes; QMP validates this VM's identity and readiness.
+            launch.output=ii::process::Output::discard;
+            launch.error=ii::process::ErrorOutput::discard;
             auto child=ii::process::Process::start(launch);if(!child)return std::unexpected(child.error());
             ii::process::CommunicationOptions communication;
             communication.deadline=ii::core::Deadline::after(options.startup_timeout);
             communication.output_limit=65536;communication.error_limit=65536;
             auto done=child->communicate({},communication);if(!done)return std::unexpected(done.error());
             if(done->exit.reason!=ii::process::ExitReason::exited||done->exit.code!=0) {
-                std::string message(reinterpret_cast<const char*>(done->error.data()),done->error.size());
                 return core::fail(core::ErrorCode::failed,"QEMU launch failed (reason="+std::to_string(static_cast<int>(done->exit.reason))+
-                    ", code="+std::to_string(done->exit.code)+", signal="+std::to_string(done->exit.signal)+"): "+message);
+                    ", code="+std::to_string(done->exit.code)+", signal="+std::to_string(done->exit.signal)+"); stderr not captured");
             }
             auto ready=detail::qmp(vm,"query-status",options.timeout);
             if(!ready)return std::unexpected(ready.error());

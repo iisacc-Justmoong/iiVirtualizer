@@ -10,9 +10,9 @@
   },
   "source": {
     "path": "docs/License.md",
-    "sha256": "e3d93c4afabd60a04876297f90a854651f38f71fda9a56091828cf642779d4af",
-    "bytes": 603,
-    "line_count": 9,
+    "sha256": "c9eedf5bc2fd89cb9a8bb84ba6ebf79693abc525a32e2417b7ddc78bed635342",
+    "bytes": 732,
+    "line_count": 14,
     "encoding": "utf-8",
     "language": "ko"
   },
@@ -71,7 +71,7 @@
       "kind": "paragraph",
       "start_line": 7,
       "end_line": 7,
-      "raw": "iisacc 제품은 GNU Affero General Public License 3.0 이후(AGPL-3.0-or-later)로 배포한다.\n"
+      "raw": "제3자와 벤더 코드는 각자의 원래 라이선스를 유지한다.\n"
     },
     {
       "id": "b000008",
@@ -81,11 +81,55 @@
       "raw": "\n"
     },
     {
-      "id": "b000009",
-      "kind": "paragraph",
+      "kind": "thematic_break",
       "start_line": 9,
       "end_line": 9,
-      "raw": "제3자와 벤더 코드는 각자의 원래 라이선스를 유지한다.\n"
+      "raw": "---\n",
+      "id": "b000009"
+    },
+    {
+      "kind": "paragraph",
+      "start_line": 10,
+      "end_line": 10,
+      "raw": "수정: Codex (GPT-6) · 2026-12-10 01:43 KST · 라이선스 충돌과 문서 정합성 정리\n",
+      "id": "b000010"
+    },
+    {
+      "id": "b000011",
+      "kind": "blank",
+      "start_line": 11,
+      "end_line": 11,
+      "raw": "\n"
+    },
+    {
+      "kind": "heading",
+      "start_line": 12,
+      "end_line": 12,
+      "raw": "## 작성·변경 기록\n",
+      "level": 2,
+      "title": "작성·변경 기록",
+      "id": "b000012"
+    },
+    {
+      "id": "b000013",
+      "kind": "blank",
+      "start_line": 13,
+      "end_line": 13,
+      "raw": "\n"
+    },
+    {
+      "kind": "list",
+      "start_line": 14,
+      "end_line": 14,
+      "raw": "- 변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.\n",
+      "items": [
+        {
+          "marker": "-",
+          "text": "변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.",
+          "checked": null
+        }
+      ],
+      "id": "b000014"
     }
   ],
   "outline": [
@@ -96,6 +140,14 @@
       "title": "라이선스",
       "anchor": "라이선스",
       "start_line": 1
+    },
+    {
+      "block_id": "b000012",
+      "parent_id": "b000001",
+      "level": 2,
+      "title": "작성·변경 기록",
+      "anchor": "작성변경-기록",
+      "start_line": 12
     }
   ],
   "indexes": {
@@ -127,7 +179,7 @@
     "tables": []
   },
   "provenance": {
-    "generator": "workspace-docs",
+    "generator": "codex-document-projection",
     "version": "1.0.0",
     "profile": "lossless-blocks-v1",
     "derived": true

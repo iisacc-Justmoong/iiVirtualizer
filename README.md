@@ -60,7 +60,7 @@ Gateway builds additionally use iiNetwork, iiAccountManagerNative and OpenSSL 3 
 
 The **VmClient** binds an application runtime to one remote VM with typed process, file, monitoring and lifecycle calls. Managed processes survive SSH disconnects and expose binary stdin/stdout/stderr, cursor-based bounded output, retained exit status, idempotent launch keys and explicit release. Linux cgroups contain descendants and enforce memory/task budgets; application execution retains the mandatory Files-only sandbox. Lightweight VM metrics and process metadata are separate from log payloads. See the [Korean process API guide](docs/processes-api.md) and `example/gateway-process-*.json`.
 
-Guest-native builds can boot Debian and Windows Server Core, compile iiSDKCore plus a C++23 application inside the guest, execute the resulting application, and stream native ELF/PE artifacts back to the host. Foreign CPU architectures select QEMU TCG automatically; matching architectures retain native acceleration. Disk boot profiles support owned installer/payload media, SATA, standard VGA and installation reboots. See the [Korean guest build guide](docs/guest-build.md), `tools/prepare_build_payload.py`, and `tools/guest_build.py`.
+Guest-native builds can boot Debian and Windows Server Core, compile iiSDKCore plus a C++23 application inside the guest, execute the resulting application, and stream native ELF/PE artifacts back to the host. Foreign CPU architectures select QEMU TCG automatically; matching architectures retain native acceleration. Disk boot profiles support owned installer/payload media, SATA, standard VGA and installation reboots. Kernel-boot guests can also own a read-only payload medium and replace it while stopped; the guest must provide its own mount and installation logic. See the [Korean guest build guide](docs/guest-build.md), `tools/prepare_build_payload.py`, and `tools/guest_build.py`.
 
 Earlier host-based verification on an Apple Silicon Mac covered Debian 13 ARM64/HVF and Windows Server 2025 Standard Evaluation Core x86_64/TCG. Both guests rebuilt iiSDKCore 0.20, compiled the same Runtime/Concurrent application, passed its CTest, executed it with result 5050, and returned native artifacts. The aggregate evidence and ready-to-copy artifact bundles are under `build/build-layer/verification.json` and `build/build-layer/artifacts/`. Those historical runs preceded the container-only testing policy and do not establish container-based verification.
 
@@ -84,9 +84,6 @@ The copyright notice is `Copyright (c) 2026 iisacc`. Attribution for this
 distribution is in [NOTICE](NOTICE). The Korean statement of the same policy
 is [docs/License.md](docs/License.md).
 
-iisacc products are licensed under the GNU Affero General Public License,
-version 3 or later (AGPL-3.0-or-later).
-
 Third-party and vendored code, libraries, fonts, tools, and model weights
 keep their original licenses.
 
@@ -98,3 +95,10 @@ keep their original licenses.
 - Human documentation: [documentation index](docs/README.md).
 - Structured agent documentation: [agent index](docs/agent-index.json).
 <!-- workspace-docs:readme:end -->
+
+---
+수정: Codex (GPT-6) · 2026-12-10 01:43 KST · 라이선스 충돌과 문서 정합성 정리
+
+## 작성·변경 기록
+
+- 변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.

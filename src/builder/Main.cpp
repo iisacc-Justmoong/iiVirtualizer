@@ -2,17 +2,25 @@
 #include <iiJson/Json.h>
 #include <array>
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 #if defined(_WIN32)
+#if !defined(NOMINMAX)
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <sys/utsname.h>
 #endif
@@ -40,7 +48,10 @@ public:
         dcb.fOutxCtsFlow=FALSE;dcb.fOutxDsrFlow=FALSE;dcb.fOutX=FALSE;dcb.fInX=FALSE;
         if(!SetCommState(handle_,&dcb))throw std::runtime_error("Configure UART failed");
 #else
-        descriptor_=::open(endpoint.c_str(),O_WRONLY|O_CLOEXEC);
+        // The trusted job may explicitly authorize a later shutdown request
+        // on the same guest-owned channel; output-only jobs retain the same
+        // event protocol and do not acquire a shutdown action implicitly.
+        descriptor_=::open(endpoint.c_str(),O_RDWR|O_CLOEXEC);
         if(descriptor_<0)throw std::runtime_error("Open build channel failed");
 #endif
     }
@@ -55,6 +66,73 @@ public:
         auto encoded=ii::json::stringify(value);if(!encoded)throw std::runtime_error(encoded.error().message);
         std::string line="IIVB1 "+*encoded+"\n";
         if(line.size()>32768)throw std::runtime_error("Build event exceeds bound");
+        write(line);
+    }
+    // Wait for the exact authorized request. Before acknowledging, validate
+    // the explicitly supplied working directory that the caller will use for
+    // the shutdown command. The check is a snapshot, not a guarantee against
+    // later path changes or command failure.
+    void await_shutdown(const std::string& uuid,const fs::path& workspace) {
+#if defined(_WIN32)
+        if(handle_==INVALID_HANDLE_VALUE)throw std::runtime_error("Shutdown requires a guest channel");
+        COMMTIMEOUTS timeouts{};
+        if(!GetCommTimeouts(handle_,&timeouts))throw std::runtime_error("Query UART timeout failed");
+        // A finite read wait allows the controller to reconnect after the
+        // event stream. The UUID check below still grants all authority.
+        timeouts.ReadIntervalTimeout=MAXDWORD;
+        timeouts.ReadTotalTimeoutMultiplier=0;
+        timeouts.ReadTotalTimeoutConstant=1000;
+        if(!SetCommTimeouts(handle_,&timeouts))throw std::runtime_error("Configure UART timeout failed");
+#else
+        if(descriptor_<0)throw std::runtime_error("Shutdown requires a guest channel");
+#endif
+        std::string pending;bool discard=false;
+        for(;;) {
+#if defined(_WIN32)
+            std::array<char,512> input{};DWORD count=0;
+            if(!ReadFile(handle_,input.data(),static_cast<DWORD>(input.size()),&count,nullptr))
+                throw std::runtime_error("Read build UART failed");
+            if(count==0)continue;
+#else
+            pollfd ready{descriptor_,POLLIN,0};
+            const auto status=::poll(&ready,1,1000);
+            if(status<0) {if(errno==EINTR)continue;throw std::runtime_error("Poll build channel failed");}
+            if(status==0)continue;
+            if(ready.revents&POLLNVAL)throw std::runtime_error("Read build channel failed");
+            if(!(ready.revents&POLLIN)) {std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
+            std::array<char,512> input{};const auto count=::read(descriptor_,input.data(),input.size());
+            if(count<0) {
+                if(errno==EINTR)continue;
+                // Virtio serial may report a temporary I/O error while the
+                // host changes from the result stream to the control client.
+                if(errno==EAGAIN || errno==EIO) {std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
+                throw std::runtime_error("Read build channel failed");
+            }
+            if(count==0) {std::this_thread::sleep_for(std::chrono::milliseconds(50));continue;}
+#endif
+            for(std::size_t i=0;i<static_cast<std::size_t>(count);++i) {
+                if(input[i]=='\n') {
+                    if(!pending.empty()&&pending.back()=='\r')pending.pop_back();
+                    if(!discard && pending=="IIV1 "+uuid+" shutdown") {
+                        std::error_code error;
+                        if(!fs::is_directory(workspace,error)) {
+                            write("IIV1 "+uuid+" REJECTED\n");
+                            throw std::runtime_error("Guest shutdown working directory is unavailable");
+                        }
+                        write("IIV1 "+uuid+" STOPPING\n");return;
+                    }
+                    pending.clear();discard=false;
+                } else if(!discard) {
+                    if(pending.size()>=4096) {pending.clear();discard=true;}
+                    else pending.push_back(input[i]);
+                }
+            }
+        }
+    }
+private:
+    // The caller supplies the complete bounded protocol record. A successful
+    // return means all bytes were handed to the explicitly opened channel.
+    void write(std::string_view line) {
         std::string_view left=line;
         while(!left.empty()) {
 #if defined(_WIN32)
@@ -67,13 +145,92 @@ public:
             left.remove_prefix(static_cast<std::size_t>(done));
         }
     }
-private:
 #if defined(_WIN32)
     HANDLE handle_=INVALID_HANDLE_VALUE;
 #else
     int descriptor_=-1;
 #endif
 };
+
+struct ShutdownSpec final {
+    std::string uuid;
+    std::vector<std::string> arguments;
+    ii::process::EnvironmentPatch environment;
+};
+
+// A job is trusted input, but the shutdown authority is opt-in and bounded.
+// The UUID is compared as an exact token before the supplied argv is run.
+std::optional<ShutdownSpec> shutdown_spec(const Json& job) {
+    const auto value=job.find("shutdown");if(!value)return std::nullopt;
+    const auto object=value->get().get<Json::Object>();
+    if(!object || object->get().size()<2 || object->get().size()>3 ||
+       !object->get().contains("uuid") || !object->get().contains("argv") ||
+       (object->get().size()==3 && !object->get().contains("environment")))
+        throw std::runtime_error("Invalid shutdown fields");
+    ShutdownSpec result;result.uuid=text(value->get(),"uuid");
+    if(result.uuid.size()!=36)throw std::runtime_error("Invalid shutdown UUID");
+    for(std::size_t i=0;i<result.uuid.size();++i) {
+        const char c=result.uuid[i];const bool separator=i==8||i==13||i==18||i==23;
+        if(separator ? c!='-' : !((c>='0'&&c<='9')||(c>='a'&&c<='f')))
+            throw std::runtime_error("Invalid shutdown UUID");
+    }
+    auto arguments=field(value->get(),"argv").get<Json::Array>();
+    if(!arguments || arguments->get().empty() || arguments->get().size()>16)
+        throw std::runtime_error("Invalid shutdown argv");
+    for(const auto& item:arguments->get()) {
+        auto value=item.get<std::string>();
+        if(!value || value->get().empty() || value->get().size()>4096 || value->get().find('\0')!=std::string::npos)
+            throw std::runtime_error("Invalid shutdown argument");
+        result.arguments.push_back(value->get());
+    }
+    if(!fs::path(result.arguments.front()).is_absolute())throw std::runtime_error("Shutdown executable must be absolute");
+    if(const auto provided=value->get().find("environment")) {
+        const auto environment=provided->get().get<Json::Object>();
+        if(!environment || environment->get().size()>32)throw std::runtime_error("Invalid shutdown environment");
+        std::set<std::string> names;
+        for(const auto& [name,item]:environment->get()) {
+            auto text=item.get<std::string>();std::string folded;
+            if(name.empty() || name.size()>128 || !text || text->get().size()>4096 || text->get().find('\0')!=std::string::npos)
+                throw std::runtime_error("Invalid shutdown environment entry");
+            for(std::size_t i=0;i<name.size();++i) {
+                const char c=name[i];const bool alpha=(c>='a'&&c<='z')||(c>='A'&&c<='Z');
+                if(!(alpha||c=='_'||(i && c>='0'&&c<='9')))
+                    throw std::runtime_error("Invalid shutdown environment name");
+                folded.push_back(c>='A'&&c<='Z' ? static_cast<char>(c-'A'+'a') : c);
+            }
+            if(!names.insert(folded).second)throw std::runtime_error("Duplicate shutdown environment name");
+            result.environment.emplace(name,text->get());
+        }
+    }
+    return result;
+}
+
+// The command and working directory come from the trusted job. The guest
+// supervisor owns execution and the finite wait; an accepted request alone is
+// not proof that the operating system subsequently powered off.
+void perform_shutdown(Transport& transport,const ShutdownSpec& spec,const fs::path& workspace) {
+    transport.await_shutdown(spec.uuid,workspace);
+    ii::process::Launch launch;launch.working_directory=workspace;launch.arguments=spec.arguments;
+    launch.inherit_environment=false;launch.environment=spec.environment;launch.input=ii::process::Input::closed;
+    launch.error=ii::process::ErrorOutput::merge_output;
+    auto child=ii::process::Process::start(launch);if(!child)throw std::runtime_error(child.error().message);
+    ii::process::CommunicationOptions options;options.deadline=ii::core::Deadline::after(std::chrono::seconds(30));
+#if defined(_WIN32)
+    // Windows child pipes are synchronous, so explicit polling is required.
+    options.polling_interval=std::chrono::milliseconds(20);
+#endif
+    options.output_limit=4096;options.error_limit=4096;
+    auto result=child->communicate({},options);
+    if(!result)throw std::runtime_error("Guest shutdown communication failed: "+result.error().message);
+    if(result->exit.reason!=ii::process::ExitReason::exited || result->exit.code!=0) {
+        // Preserve bounded command diagnostics so a failed shutdown is not
+        // mistaken for a channel or ACPI failure. The job explicitly supplied
+        // the command; its output remains guest data, encoded for the event.
+        throw std::runtime_error("Guest shutdown command failed: reason "+
+            std::to_string(static_cast<int>(result->exit.reason))+" code "+std::to_string(result->exit.code)+
+            " output(base64) "+b64(result->output.data(),result->output.size()));
+    }
+}
 fs::path relative_file(const fs::path& root,const std::string& input) {
     fs::path path(input);if(path.empty()||path.is_absolute()||path.has_root_name())throw std::runtime_error("Artifact must be relative");
     for(const auto& part:path)if(part=="..")throw std::runtime_error("Artifact escapes build workspace");
@@ -84,13 +241,17 @@ fs::path relative_file(const fs::path& root,const std::string& input) {
 }
 int main(int argc,char** argv) {
     std::unique_ptr<Transport> output;std::string identity;
+    std::optional<ShutdownSpec> shutdown;fs::path workspace;
+    bool shutdownAttempted=false;
     try {
         if(argc!=3)throw std::runtime_error("Usage: iiv-build-agent JOB.json CHANNEL|stdio");
         std::ifstream input(argv[1],std::ios::binary);std::string data((std::istreambuf_iterator<char>(input)),{});
         if(!input||data.size()>65536)throw std::runtime_error("Invalid or oversized build job");
         auto parsed=ii::json::parse(data);if(!parsed)throw std::runtime_error(parsed.error().message);
         const auto job=text(*parsed,"job");if(job.empty()||job.size()>64)throw std::runtime_error("Invalid job identity");identity=job;
-        const fs::path workspace=text(*parsed,"workspace");fs::create_directories(workspace);
+        shutdown=shutdown_spec(*parsed);
+        if(shutdown && std::string_view(argv[2])=="stdio")throw std::runtime_error("Shutdown requires a guest channel");
+        workspace=text(*parsed,"workspace");fs::create_directories(workspace);
         output=std::make_unique<Transport>(argv[2]);auto& transport=*output;
         auto send=[&](std::string kind,Json::Object values={}) {values.emplace("job",Json(job));values.emplace("kind",Json(std::move(kind)));transport.send(Json(std::move(values)));};
 #if defined(_WIN32)
@@ -110,11 +271,20 @@ int main(int argc,char** argv) {
             for(const auto& arg:args->get()) {auto value=arg.get<std::string>();if(!value)throw std::runtime_error("Invalid build argument");launch.arguments.push_back(value->get());}
             if(step.find("path"))launch.environment["PATH"]=text(step,"path");
             launch.input=ii::process::Input::closed;launch.error=ii::process::ErrorOutput::merge_output;
-            const auto deadline=number(step,"timeout_ms");if(!deadline||deadline>3600000)throw std::runtime_error("Invalid step deadline");
+            // One software-emulated compiler step can exceed an hour. This
+            // bounded deadline matches the host's job-recipe validation.
+            constexpr std::uint64_t maximum_step_ms=24ULL*60*60*1000;
+            const auto deadline=number(step,"timeout_ms");if(!deadline||deadline>maximum_step_ms)throw std::runtime_error("Invalid step deadline");
             send("step",{{"index",Json(index)},{"executable",Json(launch.arguments.front())}});
             auto child=ii::process::Process::start(launch);
             if(!child)throw std::runtime_error(child.error().message);
             ii::process::CommunicationOptions options;options.deadline=ii::core::Deadline::after(std::chrono::milliseconds(deadline));
+#if defined(_WIN32)
+            // iiSDKCore's Windows child pipes are non-overlapped. Explicitly
+            // authorize bounded readiness polling so streamed output and the
+            // deadline work there; POSIX keeps its event-driven wait.
+            options.polling_interval=std::chrono::milliseconds(20);
+#endif
             options.output_limit=65536;options.error_limit=65536;
             options.receive=[&](ii::process::Stream,ii::core::ByteView bytes) {
                 while(!bytes.empty()) {auto count=std::min<std::size_t>(8192,bytes.size());send("log",{{"index",Json(index)},{"data",Json(b64(bytes.data(),count))}});bytes=bytes.subspan(count);}
@@ -122,7 +292,11 @@ int main(int argc,char** argv) {
             auto result=child->communicate({},options);
             if(!result)throw std::runtime_error(result.error().message);
             send("exit",{{"index",Json(index)},{"code",Json(result->exit.code)},{"reason",Json(static_cast<int>(result->exit.reason))}});
-            if(result->exit.reason!=ii::process::ExitReason::exited||result->exit.code!=0) {send("failed",{{"step",Json(index)}});return 1;}
+            if(result->exit.reason!=ii::process::ExitReason::exited||result->exit.code!=0) {
+                send("failed",{{"step",Json(index)}});
+                if(shutdown) {shutdownAttempted=true;perform_shutdown(transport,*shutdown,workspace);}
+                return 1;
+            }
             ++index;
         }
         auto artifacts=field(*parsed,"artifacts").get<Json::Array>();if(!artifacts||artifacts->get().size()>64)throw std::runtime_error("Invalid artifact count");
@@ -137,10 +311,16 @@ int main(int argc,char** argv) {
         send("complete",{{"steps",Json(index)}});
         // Keep the OS alive for independent QMP lifecycle verification. The
         // controller owns VM termination; no host filesystem is mounted here.
-        if(argc==3&&std::string_view(argv[2])!="stdio")for(;;)std::this_thread::sleep_for(std::chrono::seconds(1));
+        if(argc==3&&std::string_view(argv[2])!="stdio") {
+            if(shutdown) {shutdownAttempted=true;perform_shutdown(transport,*shutdown,workspace);return 0;}
+            for(;;)std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
         return 0;
     }catch(const std::exception& error) {
         if(output)try {output->send(Json(Json::Object{{"job",Json(identity)},{"kind",Json("error")},{"message",Json(error.what())}}));}catch(...) {}
+        // A malformed artifact or other job error still leaves the guest
+        // running until its owner requests the explicitly authorized stop.
+        if(output && shutdown && !shutdownAttempted)try {perform_shutdown(*output,*shutdown,workspace);}catch(...) {}
         std::cerr<<"iiv-build-agent: "<<error.what()<<'\n';return 2;
     }
 }

@@ -5,25 +5,31 @@
 
 Markdown is the maintained human source. Agent JSON is a structured, source-traceable projection.
 
-| Document | Agent JSON |
-| --- | --- |
-| [`AGENT.md`](../AGENT.md) | [JSON](entrypoints/AGENT.agent.json) |
-| [`README.md`](../README.md) | [JSON](entrypoints/README.agent.json) |
-| [`docs/BuildLayout.md`](BuildLayout.md) | [JSON](BuildLayout.agent.json) |
-| [`docs/DynamicLinking.md`](DynamicLinking.md) | [JSON](DynamicLinking.agent.json) |
-| [`docs/FileProvider.md`](FileProvider.md) | [JSON](FileProvider.agent.json) |
-| [`docs/License.md`](License.md) | [JSON](License.agent.json) |
-| [`docs/SourceLayout.md`](SourceLayout.md) | [JSON](SourceLayout.agent.json) |
-| [`docs/architecture.md`](architecture.md) | [JSON](architecture.agent.json) |
-| [`docs/container-testing.md`](container-testing.md) | [JSON](container-testing.agent.json) |
-| [`docs/documentation-structure.md`](documentation-structure.md) | [JSON](documentation-structure.agent.json) |
-| [`docs/files-api.md`](files-api.md) | [JSON](files-api.agent.json) |
-| [`docs/filesystem.md`](filesystem.md) | [JSON](filesystem.agent.json) |
-| [`docs/gateway.md`](gateway.md) | [JSON](gateway.agent.json) |
-| [`docs/guest-build.md`](guest-build.md) | [JSON](guest-build.agent.json) |
-| [`docs/guest-os-boot.md`](guest-os-boot.md) | [JSON](guest-os-boot.agent.json) |
-| [`docs/platform-guests.md`](platform-guests.md) | [JSON](platform-guests.agent.json) |
-| [`docs/processes-api.md`](processes-api.md) | [JSON](processes-api.agent.json) |
-| [`docs/usage.md`](usage.md) | [JSON](usage.agent.json) |
-| [`docs/validation.md`](validation.md) | [JSON](validation.agent.json) |
+- Document: [`AGENT.md`](../AGENT.md); Agent JSON: [JSON](entrypoints/AGENT.agent.json)
+- Document: [`README.md`](../README.md); Agent JSON: [JSON](entrypoints/README.agent.json)
+- Document: [`docs/BuildLayout.md`](BuildLayout.md); Agent JSON: [JSON](BuildLayout.agent.json)
+- Document: [`docs/DynamicLinking.md`](DynamicLinking.md); Agent JSON: [JSON](DynamicLinking.agent.json)
+- Document: [`docs/FileProvider.md`](FileProvider.md); Agent JSON: [JSON](FileProvider.agent.json)
+- Document: [`docs/License.md`](License.md); Agent JSON: [JSON](License.agent.json)
+- Document: [`docs/SourceLayout.md`](SourceLayout.md); Agent JSON: [JSON](SourceLayout.agent.json)
+- Document: [`docs/architecture.md`](architecture.md); Agent JSON: [JSON](architecture.agent.json)
+- Document: [`docs/container-testing.md`](container-testing.md); Agent JSON: [JSON](container-testing.agent.json)
+- Document: [`docs/documentation-structure.md`](documentation-structure.md); Agent JSON: [JSON](documentation-structure.agent.json)
+- Document: [`docs/files-api.md`](files-api.md); Agent JSON: [JSON](files-api.agent.json)
+- Document: [`docs/filesystem.md`](filesystem.md); Agent JSON: [JSON](filesystem.agent.json)
+- Document: [`docs/gateway.md`](gateway.md); Agent JSON: [JSON](gateway.agent.json)
+- Document: [`docs/guest-build.md`](guest-build.md); Agent JSON: [JSON](guest-build.agent.json)
+- Document: [`docs/guest-os-boot.md`](guest-os-boot.md); Agent JSON: [JSON](guest-os-boot.agent.json)
+- Document: [`docs/platform-guests.md`](platform-guests.md); Agent JSON: [JSON](platform-guests.agent.json)
+- Document: [`docs/processes-api.md`](processes-api.md); Agent JSON: [JSON](processes-api.agent.json)
+- Document: [`docs/usage.md`](usage.md); Agent JSON: [JSON](usage.agent.json)
+- Document: [`docs/validation.md`](validation.md); Agent JSON: [JSON](validation.agent.json)
+- Document: [`docs/windows-build-workflow.md`](windows-build-workflow.md); Agent JSON: [JSON](windows-build-workflow.agent.json)
 <!-- workspace-docs:document-map:end -->
+
+---
+수정: Codex (GPT-6) · 2026-12-10 01:43 KST · 라이선스 충돌과 문서 정합성 정리
+
+## 작성·변경 기록
+
+- 변경: Codex | 2026-12-10T01:43:00+09:00 | 라이선스 제안과 현재 지침을 동기화함.
